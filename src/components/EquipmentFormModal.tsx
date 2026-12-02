@@ -7,13 +7,17 @@ import { apiFetch } from '../lib/api.ts';
 import {
   CONNECTION_INTERFACES,
   CONNECTION_STATUSES,
+  EQUIPMENT_BRANDS,
   EQUIPMENT_TYPES,
   equipmentFormSchema,
+  isPhone,
+  phoneAssetTag,
   OPERATIONAL_STATUSES,
   OWNERSHIP_TYPES,
   type EquipmentFormInput,
 } from '../shared/validation.ts';
-import type { EquipmentItem } from '../types/domain.ts';
+import { assignPort, networkLinksOf, SWITCH_PORT_COUNT } from '../shared/network.ts';
+import type { Department, EquipmentItem } from '../types/domain.ts';
 import { BarcodeScannerModal } from './BarcodeScannerModal.tsx';
 import { Code128Svg } from './Code128Svg.tsx';
 
@@ -35,9 +39,14 @@ export function EquipmentFormModal({
   const { departments, idToken } = useAuth();
   const [serverError, setServerError] = useState<string | null>(null);
   const [availableEquipments, setAvailableEquipments] = useState<EquipmentItem[]>([]);
-  const [scanTarget, setScanTarget] = useState<'assetTag' | 'serialNumber' | null>(
+  const [scanTarget, setScanTarget] = useState<'assetTag' | 'serialNumber' | 'sesapiAssetNumber' | null>(
     null
   );
+  const [otherBrand, setOtherBrand] = useState(false);
+  const [includeSesapi, setIncludeSesapi] = useState(false);
+  const [networkSectors, setNetworkSectors] = useState<Department[]>([]);
+  // undefined = o usuário não mexeu na porta.
+  const [portChoice, setPortChoice] = useState<number | null | undefined>(undefined);
   const [scanLookupHint, setScanLookupHint] = useState<string | null>(null);
 
   const {
@@ -52,6 +61,7 @@ export function EquipmentFormModal({
     defaultValues: {
       assetTag: '',
       serialNumber: '',
+      sesapiAssetNumber: '',
       parentEquipmentId: null,
       linkedEquipmentIds: [],
       equipmentType: 'Notebook',
@@ -80,10 +90,14 @@ export function EquipmentFormModal({
     if (open) {
       setServerError(null);
       setScanLookupHint(null);
+      setPortChoice(undefined);
+      setIncludeSesapi(Boolean(editingEquipment?.sesapiAssetNumber));
+      setOtherBrand(Boolean(editingEquipment) && !(EQUIPMENT_BRANDS as readonly string[]).includes(editingEquipment!.brand));
       if (editingEquipment) {
         reset({
-          assetTag: editingEquipment.assetTag,
+          assetTag: isPhone(editingEquipment.equipmentType, editingEquipment.brand) ? phoneAssetTag(editingEquipment.assetTag) : editingEquipment.assetTag,
           serialNumber: editingEquipment.serialNumber,
+          sesapiAssetNumber: editingEquipment.sesapiAssetNumber || '',
           parentEquipmentId: editingEquipment.parentEquipmentId ?? null,
           linkedEquipmentIds: editingEquipment.linkedEquipmentIds ?? [],
           equipmentType:
@@ -115,6 +129,7 @@ export function EquipmentFormModal({
         reset({
           assetTag: prefillAssetTag || '',
           serialNumber: '',
+          sesapiAssetNumber: '',
           parentEquipmentId: null,
           linkedEquipmentIds: [],
           equipmentType: 'Notebook',
@@ -150,17 +165,67 @@ export function EquipmentFormModal({
     return () => { active = false; };
   }, [open, idToken]);
 
+  useEffect(() => {
+    if (!open || !idToken) return;
+    let active = true;
+    setNetworkSectors([]);
+    apiFetch<Department[]>('/api/departments', idToken).then((rows) => {
+      if (active) setNetworkSectors(rows);
+    }).catch(() => { if (active) setServerError('Não foi possível carregar as portas de rede.'); });
+    return () => { active = false; };
+  }, [open, idToken]);
+
   const ownershipType = watch('ownershipType');
   const assetTagValue = watch('assetTag');
   const serialNumberValue = watch('serialNumber');
+  const brandValue = watch('brand');
   const connectionInterfaceValue = watch('connectionInterface');
   const departmentId = watch('departmentId');
   const equipmentType = watch('equipmentType');
   const linkedIds = watch('linkedEquipmentIds') || [];
+  const phone = isPhone(equipmentType, brandValue);
+  const optionalCodes = equipmentType === 'Periférico';
   const computer = equipmentType === 'Desktop' || equipmentType === 'Notebook';
   const candidates = availableEquipments.filter((item) => item.id !== editingEquipment?.id && item.departmentId === departmentId);
   const requiresContract =
     ownershipType === 'Alugado' || ownershipType === 'Contratado';
+
+  const showSesapi = !phone && (!requiresContract || includeSesapi);
+
+  const linksOf = (sectors: Department[], id: number) => {
+    const sector = sectors.find((item) => item.id === id);
+    return sector ? networkLinksOf(sector) : [];
+  };
+  const savedPort = editingEquipment?.departmentId === departmentId
+    ? linksOf(networkSectors, departmentId).find((link) => link.equipmentId === editingEquipment.id)?.port ?? null
+    : null;
+  const switchPort = portChoice === undefined ? savedPort : portChoice;
+  const freePorts = Array.from({ length: SWITCH_PORT_COUNT }, (_, index) => index + 1).filter((port) =>
+    port === savedPort || !networkSectors.some((sector) => networkLinksOf(sector).some((link) =>
+      link.port === port && (sector.id !== departmentId || link.equipmentId !== null))));
+
+  const saveSwitchPort = async (saved: EquipmentItem, token: string) => {
+    const previousId = editingEquipment?.departmentId;
+    const moved = previousId !== undefined && previousId !== saved.departmentId;
+    if (!moved && (portChoice === undefined || portChoice === savedPort)) return;
+    // Relê os setores para não sobrescrever um mapeamento feito enquanto o formulário estava aberto.
+    const sectors = await apiFetch<Department[]>('/api/departments', token);
+    const put = (id: number, port: number | null) => apiFetch(`/api/departments/${id}/network`, token, {
+      method: 'PUT', body: JSON.stringify({ networkLinks: assignPort(linksOf(sectors, id), saved.id, port) }),
+    });
+    if (moved && linksOf(sectors, previousId).some((link) => link.equipmentId === saved.id)) await put(previousId, null);
+    if (portChoice !== undefined) {
+      const owner = linksOf(sectors, saved.departmentId).find((link) => link.port === portChoice)?.equipmentId;
+      if (portChoice !== null && owner && owner !== saved.id) throw new Error(`A porta ${portChoice} já foi ocupada por outro equipamento.`);
+      await put(saved.departmentId, portChoice);
+    }
+  };
+
+  // Troca o conteúdo do campo quando o ativo passa a ser (ou deixa de ser) telefone.
+  const syncPhoneTag = (nextPhone: boolean) => {
+    if (nextPhone) setValue('assetTag', phoneAssetTag(assetTagValue));
+    else if (phone) setValue('assetTag', '');
+  };
 
   if (!open) return null;
 
@@ -189,6 +254,7 @@ export function EquipmentFormModal({
   const onSubmit = async (data: EquipmentFormInput) => {
     if (!idToken) return;
     setServerError(null);
+    if (!showSesapi) data = { ...data, sesapiAssetNumber: '' };
     try {
       let saved: EquipmentItem;
       if (editingEquipment) {
@@ -205,6 +271,12 @@ export function EquipmentFormModal({
           method: 'POST',
           body: JSON.stringify(data),
         });
+      }
+      try {
+        await saveSwitchPort(saved, idToken);
+      } catch (err) {
+        // O ativo já foi salvo: fecha o formulário para não cadastrá-lo duas vezes.
+        window.alert(`Equipamento salvo, mas a porta de rede não: ${err instanceof Error ? err.message : 'erro desconhecido'} Ajuste em Infraestrutura de rede.`);
       }
       onSaved(saved);
       onClose();
@@ -262,36 +334,38 @@ export function EquipmentFormModal({
                 01. Identificação do Ativo e Código de Barras
               </h3>
               <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-xs font-medium text-slate-700">
-                      Número de Patrimônio *
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setScanTarget('assetTag')}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:text-blue-800 cursor-pointer"
-                    >
-                      <ScanBarcode className="w-3.5 h-3.5" />
-                      <span>Ler Código</span>
-                    </button>
+                {!phone && (
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-medium text-slate-700">
+                        Número de Patrimônio{optionalCodes ? ' (opcional)' : ' *'}
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setScanTarget('assetTag')}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:text-blue-800 cursor-pointer"
+                      >
+                        <ScanBarcode className="w-3.5 h-3.5" />
+                        <span>Ler Código</span>
+                      </button>
+                    </div>
+                    <input
+                      {...register('assetTag')}
+                      className="w-full px-3 py-2 text-sm font-mono uppercase bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                      placeholder="PAT-TI-0045"
+                    />
+                    {errors.assetTag && (
+                      <p className="mt-1 text-xs text-red-600">
+                        {errors.assetTag.message}
+                      </p>
+                    )}
                   </div>
-                  <input
-                    {...register('assetTag')}
-                    className="w-full px-3 py-2 text-sm font-mono uppercase bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
-                    placeholder="PAT-TI-0045"
-                  />
-                  {errors.assetTag && (
-                    <p className="mt-1 text-xs text-red-600">
-                      {errors.assetTag.message}
-                    </p>
-                  )}
-                </div>
+                )}
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="block text-xs font-medium text-slate-700">
-                      Número de Série *
+                      Número de Série{optionalCodes ? ' (opcional)' : ' *'}
                     </label>
                     <button
                       type="button"
@@ -319,7 +393,7 @@ export function EquipmentFormModal({
                     Tipo de Equipamento *
                   </label>
                   <select
-                    {...register('equipmentType', { onChange: () => { setValue('parentEquipmentId', null); setValue('linkedEquipmentIds', []); } })}
+                    {...register('equipmentType', { onChange: (event) => { syncPhoneTag(isPhone(event.target.value, brandValue)); setValue('parentEquipmentId', null); setValue('linkedEquipmentIds', []); } })}
                     className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
                   >
                     {EQUIPMENT_TYPES.map((t) => (
@@ -355,16 +429,91 @@ export function EquipmentFormModal({
                 </div>
               )}
 
-              <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  {phone && (
+                    <>
+                      <label htmlFor="ramal" className="block text-xs font-medium text-slate-700 mb-1">
+                        Número do Ramal *
+                      </label>
+                      <input
+                        id="ramal"
+                        inputMode="numeric"
+                        maxLength={10}
+                        value={assetTagValue.replace(/^RAMAL-/i, '')}
+                        onChange={(event) => setValue('assetTag', phoneAssetTag(event.target.value.replace(/\D/g, '')), { shouldDirty: true })}
+                        className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                        placeholder="2045"
+                      />
+                      {errors.assetTag && (
+                        <p className="mt-1 text-xs text-red-600">Informe o número do ramal (2 a 10 dígitos).</p>
+                      )}
+                    </>
+                  )}
+                  {!phone && requiresContract && (
+                    <label className="flex items-center gap-2 mb-2 text-xs font-medium text-slate-700 cursor-pointer">
+                      <input type="checkbox" checked={includeSesapi} onChange={(event) => setIncludeSesapi(event.target.checked)} />
+                      Incluir N° Patrimônio/SESAPI
+                    </label>
+                  )}
+                  {showSesapi && (
+                    <>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label htmlFor="sesapiAssetNumber" className="block text-xs font-medium text-slate-700">
+                          N° Patrimônio/SESAPI{requiresContract || optionalCodes ? '' : ' *'}
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setScanTarget('sesapiAssetNumber')}
+                          aria-label="Ler código de barras do N° Patrimônio/SESAPI"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:text-blue-800 cursor-pointer"
+                        >
+                          <ScanBarcode className="w-3.5 h-3.5" />
+                          <span>Ler Código</span>
+                        </button>
+                      </div>
+                      <input
+                        id="sesapiAssetNumber"
+                        {...register('sesapiAssetNumber')}
+                        required={requiresContract}
+                        className="w-full px-3 py-2 text-sm font-mono uppercase bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                      />
+                      {errors.sesapiAssetNumber && (
+                        <p className="mt-1 text-xs text-red-600">{errors.sesapiAssetNumber.message}</p>
+                      )}
+                    </>
+                  )}
+                </div>
+
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     Marca *
                   </label>
-                  <input
-                    {...register('brand')}
+                  <select
+                    aria-label="Marca"
+                    value={otherBrand ? 'Outra' : brandValue}
+                    onChange={(event) => {
+                      const other = event.target.value === 'Outra';
+                      setOtherBrand(other);
+                      syncPhoneTag(isPhone(equipmentType, event.target.value));
+                      setValue('brand', other ? '' : event.target.value, { shouldDirty: true, shouldValidate: !other });
+                    }}
                     className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
-                    placeholder="Dell, Lenovo, HP, Cisco..."
-                  />
+                  >
+                    <option value="">Selecione a marca</option>
+                    {EQUIPMENT_BRANDS.map((brand) => (
+                      <option key={brand} value={brand}>{brand}</option>
+                    ))}
+                    <option value="Outra">Outra</option>
+                  </select>
+                  {otherBrand && (
+                    <input
+                      {...register('brand')}
+                      aria-label="Nome da outra marca"
+                      placeholder="Digite a marca"
+                      className="mt-2 w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                    />
+                  )}
                   {errors.brand && (
                     <p className="mt-1 text-xs text-red-600">{errors.brand.message}</p>
                   )}
@@ -405,7 +554,7 @@ export function EquipmentFormModal({
                     Setor / Departamento Atual *
                   </label>
                   <select
-                    {...register('departmentId', { valueAsNumber: true, onChange: () => { setValue('parentEquipmentId', null); setValue('linkedEquipmentIds', []); } })}
+                    {...register('departmentId', { valueAsNumber: true, onChange: () => { setPortChoice(undefined); setValue('parentEquipmentId', null); setValue('linkedEquipmentIds', []); } })}
                     className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
                   >
                     {departments.filter((sector) => sector.accessConfigured).map((d) => (
@@ -431,6 +580,19 @@ export function EquipmentFormModal({
                   )}
                 </div>
               </div>
+
+              <label className="mt-4 block text-xs font-medium text-slate-700">
+                Porta de rede no switch (opcional)
+                <select
+                  value={switchPort ?? ''}
+                  disabled={networkSectors.length === 0}
+                  onChange={(event) => setPortChoice(event.target.value ? Number(event.target.value) : null)}
+                  className="mt-1 w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                >
+                  <option value="">Sem porta</option>
+                  {freePorts.map((port) => <option key={port} value={port}>Porta {port}</option>)}
+                </select>
+              </label>
 
               <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
@@ -694,7 +856,9 @@ export function EquipmentFormModal({
         title={
           scanTarget === 'serialNumber'
             ? 'Ler Código de Barras · Número de Série'
-            : 'Ler Código de Barras · Patrimônio'
+            : scanTarget === 'sesapiAssetNumber'
+              ? 'Ler Código de Barras · N° Patrimônio/SESAPI'
+              : 'Ler Código de Barras · Patrimônio'
         }
         onDetected={handleBarcodeDetected}
         onClose={() => setScanTarget(null)}

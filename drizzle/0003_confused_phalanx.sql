@@ -1,0 +1,1 @@
+ALTER TABLE "equipments" ADD CONSTRAINT "equipments_sesapi_asset_number_unique" UNIQUE("sesapi_asset_number");

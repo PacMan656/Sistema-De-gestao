@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { randomUUID } from './random.ts';
 
 export const USER_ROLES = ['admin_ti', 'colaborador'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
@@ -11,8 +12,23 @@ export const EQUIPMENT_TYPES = [
   'Periférico',
   'Rede',
   'Servidor',
+  'Telefone',
+  'Nobreak',
+  'Transformador',
   'Outro',
 ] as const;
+
+export const EQUIPMENT_BRANDS = ['Lenovo', 'Samsung', 'HP', 'SMS', 'AIO', 'Kyocera', 'C2M', 'GRANDSTREAM'] as const;
+
+// Telefones não têm patrimônio: o ramal é gravado no próprio assetTag, como RAMAL-<número>.
+export const isPhone = (equipmentType: string, brand: string) => equipmentType === 'Telefone' || brand.trim().toUpperCase() === 'GRANDSTREAM';
+export const phoneAssetTag = (value: string) => {
+  const digits = value.replace(/^RAMAL-/i, '');
+  return /^\d{1,10}$/.test(digits) ? `RAMAL-${digits}` : '';
+};
+
+// Periféricos podem ficar sem os códigos; como o banco exige valores únicos, gera-se um marcador.
+const missingCode = (prefix: string) => `${prefix}-${randomUUID().slice(0, 8).toUpperCase()}`;
 
 export const OWNERSHIP_TYPES = ['Próprio', 'Alugado', 'Contratado'] as const;
 
@@ -82,16 +98,9 @@ export type DepartmentInput = z.infer<typeof departmentSchema>;
 
 export const equipmentFormSchema = z
   .object({
-    assetTag: z
-      .string()
-      .trim()
-      .min(3, 'Número de patrimônio obrigatório (mín. 3 caracteres).')
-      .max(40, 'Máximo de 40 caracteres.'),
-    serialNumber: z
-      .string()
-      .trim()
-      .min(3, 'Número de série obrigatório.')
-      .max(60, 'Máximo de 60 caracteres.'),
+    assetTag: z.string().trim().max(40, 'Máximo de 40 caracteres.'),
+    serialNumber: z.string().trim().max(60, 'Máximo de 60 caracteres.'),
+    sesapiAssetNumber: z.string().trim().max(40, 'Máximo de 40 caracteres.'),
     equipmentType: z.enum(EQUIPMENT_TYPES),
     brand: z.string().trim().min(2, 'Informe a marca do fabricante.'),
     model: z.string().trim().min(2, 'Informe o modelo exato.'),
@@ -128,6 +137,20 @@ export const equipmentFormSchema = z
     connectionStatus: z.enum(CONNECTION_STATUSES),
   })
   .superRefine((data, ctx) => {
+    const phone = isPhone(data.equipmentType, data.brand);
+    const optional = data.equipmentType === 'Periférico';
+    if (!phone && data.assetTag.length < 3 && !(optional && !data.assetTag)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['assetTag'], message: 'Número de patrimônio obrigatório (mín. 3 caracteres).' });
+    }
+    if (data.serialNumber.length < 3 && !(optional && !data.serialNumber)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['serialNumber'], message: 'Número de série obrigatório (mín. 3 caracteres).' });
+    }
+    if (phone && !/^RAMAL-\d{2,10}$/i.test(data.assetTag)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['assetTag'], message: 'Informe o número do ramal (2 a 10 dígitos).' });
+    }
+    if (!phone && !optional && data.ownershipType === 'Próprio' && !data.sesapiAssetNumber) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['sesapiAssetNumber'], message: 'Informe o N° Patrimônio/SESAPI.' });
+    }
     if (data.ownershipType === 'Alugado' || data.ownershipType === 'Contratado') {
       if (!data.contractNumber || data.contractNumber.trim().length < 2) {
         ctx.addIssue({
@@ -144,7 +167,12 @@ export const equipmentFormSchema = z
         });
       }
     }
-  });
+  })
+  .transform((data) => ({
+    ...data,
+    assetTag: data.assetTag || missingCode('SEM-PAT'),
+    serialNumber: data.serialNumber || missingCode('SEM-SERIE'),
+  }));
 
 export type EquipmentFormInput = z.infer<typeof equipmentFormSchema>;
 

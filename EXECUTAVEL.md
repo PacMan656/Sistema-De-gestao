@@ -4,7 +4,9 @@ Arquivo gerado: `release/PatriTI-1.0.0-Windows-x64.exe` (Windows 10/11, 64 bits)
 
 ## Usar com Firebase
 
-O executável abre por padrão `https://sistema-gestao-26.web.app`. É necessário acesso à internet. O login por setor, os equipamentos e os chamados utilizam o mesmo banco da versão Web. A primeira senha do TI deve ser criada no Firebase conforme [DEPLOY.md](DEPLOY.md).
+O executável abre por padrão `https://sistema-gestao-2.web.app`. É necessário acesso à internet. O login por setor, os equipamentos e os chamados utilizam o mesmo banco da versão Web. A primeira senha do TI deve ser criada no Firebase conforme [DEPLOY.md](DEPLOY.md).
+
+Para consultar o inventário numa falta de internet, prepare antes a cópia criptografada pelo botão **Preparar consulta offline**, no próprio aplicativo. Depois use **Consultar cópia offline** e a senha local da cópia. A validade é de 24 horas e não há edição ou troca de dados nesse modo; consulte [MULTICOMPUTADORES.md](MULTICOMPUTADORES.md). Essa função pertence à interface publicada, sem necessidade de mudar o banco ou configurar o executável como servidor local.
 
 ## Usar com banco local neste computador
 

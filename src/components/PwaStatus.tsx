@@ -1,6 +1,7 @@
 import { Download, RefreshCw, WifiOff, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { isLocalMode } from '../lib/runtime.ts';
+import { isLocalMode, isFirebaseMode } from '../lib/runtime.ts';
+import { OFFLINE_INVENTORY_URL } from '../offline/inventoryCopy.ts';
 
 interface InstallPrompt extends Event {
   prompt(): Promise<void>;
@@ -47,6 +48,7 @@ export function PwaStatus() {
     <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2">
       {offline ? <p role="status" className="inline-flex items-center gap-2 text-amber-800"><WifiOff size={16} />{isLocalMode ? 'Sem internet. Seus dados locais continuam disponíveis.' : 'Sem conexão. Login e alterações precisam de acesso ao servidor.'}</p> : <span className="text-slate-500">PatriTI no seu computador, tablet ou celular</span>}
       <div className="flex flex-wrap gap-3">
+        {offline && isFirebaseMode && <a href={OFFLINE_INVENTORY_URL} className="inline-flex items-center min-h-9 text-blue-700 font-semibold underline">Abrir consulta offline preparada</a>}
         {waiting && <button type="button" onClick={() => { updating.current = true; waiting.postMessage({ type: 'SKIP_WAITING' }); }} className="inline-flex items-center gap-1.5 min-h-9 text-blue-700 font-semibold"><RefreshCw size={14} />Atualização disponível — recarregar</button>}
         {!installed && <button type="button" onClick={async () => {
           if (!install) { setHelp(!help); return; }

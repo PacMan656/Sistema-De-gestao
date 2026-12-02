@@ -52,7 +52,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         revoked: () => {
           if (disposed) return;
           clearSession();
-          void appFetch('/api/auth/logout', { method: 'POST' }).finally(() => location.reload());
+          void import('../offline/storage.ts').then(storage => storage.removeRevokedOfflineCopy(appUser.uid)).catch(() => {}).finally(() => {
+            void appFetch('/api/auth/logout', { method: 'POST' }).finally(() => location.reload());
+          });
         },
         error: () => { if (!disposed) setSharedError('Não foi possível sincronizar os dados. Verifique a conexão e seu acesso.'); },
       });

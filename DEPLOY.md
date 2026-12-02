@@ -1,12 +1,12 @@
 # Publicar o PatriTI no Firebase gratuito
 
-O sistema compartilhado está em **https://sistema-gestao-26.web.app**. Use esse endereço em todos os computadores. Consulte [Uso em vários computadores](MULTICOMPUTADORES.md) para preservar os cadastros da edição anterior.
+O sistema compartilhado está em **https://sistema-gestao-2.web.app**. Use esse endereço em todos os computadores. Consulte [Uso em vários computadores](MULTICOMPUTADORES.md) para preservar os cadastros da edição anterior.
 
 Esta edição usa Firebase Hosting, Authentication por senha e Cloud Firestore no plano Spark. Não usa Cloud Functions, Cloud Run ou Storage, nem ativa faturamento. As regras do Firestore autorizam cada acesso ao banco compartilhado.
 
 ## Preparar o projeto e ativar o primeiro TI
 
-No projeto `sistema-gestao-26`, Hosting, Authentication por senha e o banco Firestore já foram configurados. A ativação do primeiro TI continua necessária enquanto o UID não estiver fixado nas regras.
+Para o projeto `sistema-gestao-2`, siga os passos abaixo; a configuração de Hosting, Authentication e Firestore ainda precisa ser conferida. A ativação do primeiro TI é necessária enquanto o UID não estiver fixado nas regras.
 
 Para uma instalação nova:
 
@@ -14,7 +14,7 @@ Para uma instalação nova:
 2. Registre um aplicativo Web. O Hosting fornece a configuração pública em `/__/firebase/init.json`; não copie chaves administrativas para o código.
 3. Em **Authentication → Sign-in method**, habilite **Email/Password**. A interface pede código de setor e senha; os identificadores internos não são e-mails pessoais.
 4. Em **Authentication → Users**, crie o usuário inicial **patriti-ti@patriti.invalid**, com senha de pelo menos 12 caracteres. Digite a senha diretamente no console e guarde-a no gerenciador da organização. Copie somente o **UID** para preparar as regras; não envie a senha no chat ou no terminal.
-5. Crie o **Cloud Firestore** em modo de produção, com regras fechadas. Escolha a região conforme os requisitos da organização. O projeto atual usa São Paulo (`southamerica-east1`).
+5. Crie o **Cloud Firestore** em modo de produção, com regras fechadas. Escolha a região conforme os requisitos da organização.
 
 ## Preparar e publicar
 
@@ -42,7 +42,7 @@ Ao redefinir uma senha de setor, o aplicativo troca sua identidade interna e blo
 ## Uso e limites
 
 - Inventário, setores, movimentações e chamados recebem atualizações nas sessões autorizadas pelo Firestore. Mensagens também usam o banco compartilhado. Presença online de usuários não é simulada.
-- É necessária conexão para autenticar e salvar. Não há cache persistente do Firestore nem mudança automática para um banco local ao perder conexão.
+- É necessária conexão para autenticar e salvar. Não há cache persistente do Firestore nem mudança automática para um banco local ao perder conexão. A consulta offline usa uma cópia criptografada preparada explicitamente pelo usuário, somente para leitura e válida por 24 horas; veja [o procedimento e os limites](MULTICOMPUTADORES.md).
 - Diagnóstico da rede interna e envio TCP direto à impressora pertencem à edição com servidor local. No Firebase, imprima os PDFs pelo navegador.
 - O plano Spark tem cotas; monitore-as no console. Esta atualização não altera o plano para Blaze.
 - Dados dos navegadores antigos e dos bancos locais Windows não são migrados automaticamente. Preserve cada origem conforme [MULTICOMPUTADORES.md](MULTICOMPUTADORES.md).

@@ -2,11 +2,13 @@
 
 Inventário de TI e helpdesk corporativo com login por código do setor e senha, setores gerenciados pelo TI e aplicativo PWA.
 
-**Sistema compartilhado:** https://sistema-gestao-26.web.app
+**Sistema compartilhado:** https://sistema-gestao-2.web.app
 
 Todos os computadores devem usar esse mesmo endereço, com o código e a senha do setor cadastrados pelo TI. O Firebase mantém o banco central; inventário, setores, movimentações e chamados recebem atualizações entre as sessões autorizadas. O acesso exige internet e continua limitado pelas regras de cada setor. A primeira conta TI precisa ser ativada conforme [Publicação no Firebase](DEPLOY.md).
 
 Os registros antigos de cada navegador permanecem separados e não são transferidos automaticamente. O endereço anterior do GitHub Pages oferece acesso ao sistema compartilhado e ao acervo local para exportar backups, sem alterar sua origem de armazenamento. Veja [Uso em vários computadores e preservação dos cadastros](MULTICOMPUTADORES.md).
+
+Para consultar o inventário sem internet, entre online e use **Preparar consulta offline**. A cópia é criptografada, protegida por senha local e válida por 24 horas; inclui apenas os campos autorizados do inventário. A consulta offline não edita nem envia dados ao Firebase. Cada dispositivo precisa preparar sua própria cópia. O guia acima detalha preparo, acesso, exclusão e limites.
 
 As instruções abaixo se referem à versão opcional com servidor Node.js.
 

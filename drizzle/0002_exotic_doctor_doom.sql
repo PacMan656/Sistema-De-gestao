@@ -1,0 +1,1 @@
+ALTER TABLE "equipments" ADD COLUMN "sesapi_asset_number" text;

@@ -9,6 +9,7 @@ import { connectAuthEmulator, createUserWithEmailAndPassword, getAuth, signInWit
 import { connectFirestoreEmulator, disableNetwork, doc, enableNetwork, getDoc, getDocFromServer, getFirestore, terminate } from 'firebase/firestore';
 import { firebaseClient } from './firebaseClient.fixture.ts';
 import { firebaseFetch } from '../src/firebase/api.ts';
+import { importSectors, SECTORS } from '../scripts/sectors/import.ts';
 import { watchSharedWorkspace, type SharedWorkspaceSnapshot } from '../src/firebase/workspace.ts';
 import type { AppUser } from '../src/types/domain.ts';
 
@@ -49,6 +50,13 @@ test('Firebase edition: first TI, sectors, workstation links, movements, chat an
     assert.equal(ti.user.role, 'admin_ti');
     const rh = await result('/departments', 'POST', { name: 'Recursos Humanos', code: 'RH', location: 'Sede', password });
     const fin = await result('/departments', 'POST', { name: 'Financeiro', code: 'FIN', location: 'Sede', password });
+    assert.equal((await importSectors(call, () => {})).length, SECTORS.length);
+    assert.deepEqual(await importSectors(call, () => {}), []);
+    await result(`/departments/${fin.id}/network`, 'PUT', { networkLinks: [{ port: 1, equipmentId: null }, { port: 48, equipmentId: null }] });
+    const taken = await call(`/departments/${rh.id}/network`, 'PUT', { networkLinks: [{ port: 48, equipmentId: null }] });
+    assert.match((await taken.json()).error, /já está vinculada/);
+    await result(`/departments/${fin.id}/access`, 'PUT', { password });
+    assert.deepEqual((await result('/departments')).find((row: { id: number }) => row.id === fin.id).networkLinks.map((link: { port: number }) => link.port), [1, 48]);
     const directory = await getDoc(doc(remoteDb, 'sectorLogins', 'RH'));
     await signInWithEmailAndPassword(remoteAuth, directory.data()!.email, password);
     const remoteProfile = await getDoc(doc(remoteDb, 'profiles', remoteAuth.currentUser!.uid));
@@ -62,8 +70,13 @@ test('Firebase edition: first TI, sectors, workstation links, movements, chat an
     await disableNetwork(remoteDb);
     while (remoteConnected) await once(updates, 'connection', { signal: AbortSignal.timeout(10000) });
     const fields = { brand: 'Teste', model: 'Modelo', departmentId: rh.id, responsibleCompany: 'Empresa', ownershipType: 'Próprio', operationalStatus: 'Disponível', manufactureYear: 2026, connectionInterface: 'N/A', connectionStatus: 'Não Verificado', parentEquipmentId: null, linkedEquipmentIds: [], notes: 'Restrito ao TI' };
-    const computer = await result('/equipments', 'POST', { ...fields, assetTag: 'PC-001', serialNumber: 'SER-PC-001', equipmentType: 'Desktop' });
-    const monitor = await result('/equipments', 'POST', { ...fields, assetTag: 'MON-001', serialNumber: 'SER-MON-001', equipmentType: 'Monitor', parentEquipmentId: computer.id });
+    const computer = await result('/equipments', 'POST', { ...fields, assetTag: 'PC-001', sesapiAssetNumber: 'sesapi-001', serialNumber: 'SER-PC-001', equipmentType: 'Desktop' });
+    assert.equal(computer.sesapiAssetNumber, 'SESAPI-001');
+    const monitor = await result('/equipments', 'POST', { ...fields, assetTag: 'MON-001', sesapiAssetNumber: 'SESAPI-002', serialNumber: 'SER-MON-001', equipmentType: 'Monitor', parentEquipmentId: computer.id });
+    assert.equal((await result('/equipments/by-barcode/sesapi-002')).id, monitor.id);
+    await result(`/departments/${rh.id}/network`, 'PUT', { networkLinks: [{ port: 10, equipmentId: monitor.id }] });
+    const repeated = await call('/equipments', 'POST', { ...fields, assetTag: 'DUP-001', serialNumber: 'DUP-SER', sesapiAssetNumber: 'sesapi-001', equipmentType: 'Monitor' });
+    assert.match(JSON.stringify(await repeated.clone().json()), /já cadastrado/);
     assert.equal(remoteData!.equipments.length, 0, 'An offline computer must not claim to receive remote saves');
     await enableNetwork(remoteDb);
     const shared = await waitForRemote('new computer and peripheral', data => data.equipments.length === 2 && data.equipments.find(row => row.id === monitor.id)?.parentEquipmentId === computer.id);
@@ -74,7 +87,11 @@ test('Firebase edition: first TI, sectors, workstation links, movements, chat an
     let detail = await result(`/equipments/${computer.id}`);
     assert.equal(detail.linkedEquipments[0].id, monitor.id);
     assert.deepEqual(detail.equipment.linkedEquipmentIds, [monitor.id]);
-    const invalid = await call('/equipments', 'POST', { ...fields, departmentId: fin.id, assetTag: 'BAD-001', serialNumber: 'BAD-SER', equipmentType: 'Monitor', parentEquipmentId: computer.id });
+    for (const tag of ['CTR-001', 'CTR-002']) {
+      const contracted = await result('/equipments', 'POST', { ...fields, departmentId: fin.id, assetTag: tag, serialNumber: `SER-${tag}`, sesapiAssetNumber: '', equipmentType: 'Monitor', ownershipType: 'Contratado', contractNumber: 'CT-1', supplierName: 'Locadora' });
+      assert.equal(contracted.sesapiAssetNumber, null);
+    }
+    const invalid = await call('/equipments', 'POST', { ...fields, departmentId: fin.id, assetTag: 'BAD-001', sesapiAssetNumber: 'SESAPI-003', serialNumber: 'BAD-SER', equipmentType: 'Monitor', parentEquipmentId: computer.id });
     assert.equal(invalid.status, 400);
     await result('/auth/logout', 'POST');
     assert.ok(remoteAuth.currentUser, 'Logging out on one computer must not log out another');

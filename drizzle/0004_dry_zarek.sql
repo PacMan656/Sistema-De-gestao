@@ -1,0 +1,1 @@
+ALTER TABLE "departments" ADD COLUMN "network_links" jsonb DEFAULT '[]'::jsonb NOT NULL;

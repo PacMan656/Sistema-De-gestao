@@ -1,6 +1,5 @@
 import 'dotenv/config';
 import express from 'express';
-import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { apiRouter } from './src/server/routes.ts';
@@ -9,6 +8,7 @@ import { needsSetup, setupToken, setupTokenPath } from './src/server/setup.ts';
 import { logFailure } from './src/server/safeLog.ts';
 import { closeDatabase } from './src/db/index.ts';
 import { apiNotFound, apiErrorHandler } from './src/server/apiBoundary.ts';
+import { createApplicationServer, lanBoundary } from './src/server/lan.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -20,7 +20,8 @@ async function bootstrap() {
   }
   const app = express();
   app.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : false);
-  const server = http.createServer(app);
+  const server = createApplicationServer(app);
+  app.use(lanBoundary);
 
   app.use(express.json({ limit: '2mb' }));
 
@@ -44,7 +45,7 @@ async function bootstrap() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.env.PATRITI_ROOT_DIR || __dirname, 'dist');
+    const distDir = process.env.PATRITI_DIST_DIR || path.resolve(process.env.PATRITI_ROOT_DIR || __dirname, 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
@@ -55,7 +56,7 @@ async function bootstrap() {
   server.listen(PORT, process.env.HOST || '0.0.0.0', () => {
     const address = server.address();
     const port = typeof address === 'object' && address ? address.port : PORT;
-    console.log(`PatriTI server running on http://localhost:${port}`);
+    console.log(process.env.PATRITI_LAN === '1' ? `PatriTI comunicação LAN: ${process.env.APP_URL}` : `PatriTI server running on ${process.env.PATRITI_TLS_CERT ? 'https' : 'http'}://localhost:${port}`);
     const parentPort = (process as unknown as { parentPort?: { postMessage(data: unknown): void } }).parentPort;
     parentPort?.postMessage({ type: 'ready', port, setupToken: firstSetup ? setupToken : null });
   });

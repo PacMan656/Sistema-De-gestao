@@ -3,17 +3,36 @@ import { and, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import { departments, equipments, users } from './schema.ts';
 import type { DepartmentInput } from '../shared/validation.ts';
+import type { SectorNetworkInput } from '../shared/network.ts';
 import { hashPassword } from '../server/services/passwordService.ts';
 
 export async function listSectorDepartments(onlyId?: number) {
   return db.select({
     id: departments.id, name: departments.name, code: departments.code,
     location: departments.location, costCenter: departments.costCenter,
+    networkLinks: departments.networkLinks,
     accountId: users.id, accessConfigured: sql<boolean>`${users.id} is not null`,
     accessActive: sql<boolean>`coalesce(${users.active}, false)`,
     equipmentCount: sql<number>`(select count(*)::int from ${equipments} where ${equipments.departmentId} = ${departments.id})`,
   }).from(departments).leftJoin(users, and(eq(users.departmentId, departments.id), eq(users.sectorAccount, true)))
     .where(onlyId === undefined ? undefined : eq(departments.id, onlyId)).orderBy(departments.name);
+}
+
+export async function saveSectorNetwork(id: number, input: SectorNetworkInput) {
+  return db.transaction(async (tx) => {
+    // The lock prevents two sectors from taking the same port at once.
+    await tx.execute(sql`LOCK TABLE departments IN EXCLUSIVE MODE`);
+    const others = (await tx.select().from(departments)).filter((row) => row.id !== id);
+    for (const link of input.networkLinks) {
+      const owner = link.port && others.find((row) => row.networkLinks.some((other) => other.port === link.port));
+      if (owner) throw new Error(`A porta ${link.port} já está vinculada ao setor ${owner.name}.`);
+    }
+    const own = new Set((await tx.select({ id: equipments.id }).from(equipments).where(eq(equipments.departmentId, id))).map((row) => row.id));
+    if (input.networkLinks.some((link) => link.equipmentId && !own.has(link.equipmentId))) throw new Error('Vincule somente equipamentos cadastrados neste setor.');
+    const [saved] = await tx.update(departments).set(input).where(eq(departments.id, id)).returning();
+    if (!saved) throw new Error('Setor não encontrado.');
+    return saved;
+  });
 }
 
 export async function saveDepartment(input: DepartmentInput, id?: number, password?: string) {

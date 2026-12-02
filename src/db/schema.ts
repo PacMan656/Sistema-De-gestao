@@ -1,3 +1,4 @@
+import type { NetworkLink } from '../shared/network.ts';
 import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
@@ -18,6 +19,7 @@ export const departments = pgTable('departments', {
   code: text('code').notNull().unique(),
   location: text('location').notNull(),
   costCenter: text('cost_center'),
+  networkLinks: jsonb('network_links').$type<NetworkLink[]>().notNull().default([]),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -49,6 +51,7 @@ export const equipments = pgTable(
     id: serial('id').primaryKey(),
     assetTag: text('asset_tag').notNull().unique(),
     serialNumber: text('serial_number').notNull().unique(),
+    sesapiAssetNumber: text('sesapi_asset_number').unique(),
     equipmentType: text('equipment_type').notNull(), // Notebook, Desktop, Impressora, Monitor, Periférico, Rede, Servidor, Outro
     brand: text('brand').notNull(),
     model: text('model').notNull(),

@@ -258,6 +258,7 @@ apiRouter.get(
 
       const headers = [
         'Patrimônio',
+        'N° Patrimônio/SESAPI',
         'Número de Série',
         'Tipo',
         'Marca',
@@ -284,6 +285,7 @@ apiRouter.get(
         ...items.map((item) =>
           [
             item.assetTag,
+            item.sesapiAssetNumber,
             item.serialNumber,
             item.equipmentType,
             item.brand,
@@ -714,7 +716,7 @@ apiRouter.post(
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Erro ao cadastrar ativo.';
       if (error instanceof InventoryValidationError) return res.status(400).json({ error: msg });
-      if ((error as { cause?: { code?: string } }).cause?.code === '23505') return res.status(409).json({ error: 'Patrimônio ou número de série já cadastrado.' });
+      if ((error as { cause?: { code?: string } }).cause?.code === '23505') return res.status(409).json({ error: 'Patrimônio, N° SESAPI ou número de série já cadastrado.' });
       const status = msg.includes('duplicado') ? 409 : 500;
       return res.status(status).json({ error: msg });
     }
@@ -746,7 +748,7 @@ apiRouter.put(
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Erro ao atualizar ativo.';
       if (error instanceof InventoryValidationError) return res.status(400).json({ error: msg });
-      if ((error as { cause?: { code?: string } }).cause?.code === '23505') return res.status(409).json({ error: 'Patrimônio ou número de série já cadastrado.' });
+      if ((error as { cause?: { code?: string } }).cause?.code === '23505') return res.status(409).json({ error: 'Patrimônio, N° SESAPI ou número de série já cadastrado.' });
       const status = msg.includes('duplicado') ? 409 : 500;
       return res.status(status).json({ error: msg });
     }

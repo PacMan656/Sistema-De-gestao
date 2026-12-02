@@ -35,6 +35,7 @@ export async function saveInventoryEquipment(input: EquipmentFormInput, actorId:
     const values = {
       ...fields, assetTag: input.assetTag.toUpperCase(), serialNumber: input.serialNumber.toUpperCase(),
       parentEquipmentId: parentId,
+      sesapiAssetNumber: input.sesapiAssetNumber.toUpperCase() || null,
       contractNumber: input.ownershipType === 'Próprio' ? null : input.contractNumber || null,
       supplierName: input.ownershipType === 'Próprio' ? null : input.supplierName || null,
       contractEndDate: input.ownershipType === 'Próprio' ? null : input.contractEndDate || null,

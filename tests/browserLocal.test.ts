@@ -34,10 +34,10 @@ test('local adapter provisions sectors, equipment, PDFs and atomic backup restor
   assert.equal((await request('/auth/setup', 'POST', { password: 'Senha-local-do-TI-123' })).status, 400);
   assert.equal((await request('/auth/session')).status, 200);
   assert.equal((await request('/departments/2/access', 'PUT', { password: 'Senha-local-do-RH-123' }, token)).status, 200);
-  const asset = { assetTag: 'LOCAL-MON', serialNumber: 'SN-LOCAL', equipmentType: 'Monitor', brand: 'Fabricante', model: 'Modelo', departmentId: 2, responsibleCompany: 'Empresa', ownershipType: 'Próprio', operationalStatus: 'Disponível', manufactureYear: 2026, connectionInterface: 'N/A', connectionStatus: 'Não Verificado' };
+  const asset = { assetTag: 'LOCAL-MON', serialNumber: 'SN-LOCAL', sesapiAssetNumber: 'SES-MON', equipmentType: 'Monitor', brand: 'Fabricante', model: 'Modelo', departmentId: 2, responsibleCompany: 'Empresa', ownershipType: 'Próprio', operationalStatus: 'Disponível', manufactureYear: 2026, connectionInterface: 'N/A', connectionStatus: 'Não Verificado' };
   const monitor = await request('/equipments', 'POST', asset, token);
   assert.equal(monitor.status, 201, JSON.stringify(monitor.data));
-  const computer = await request('/equipments', 'POST', { ...asset, assetTag: 'LOCAL-PC', serialNumber: 'SN-PC', equipmentType: 'Desktop', linkedEquipmentIds: [monitor.data.id] }, token);
+  const computer = await request('/equipments', 'POST', { ...asset, assetTag: 'LOCAL-PC', serialNumber: 'SN-PC', sesapiAssetNumber: 'SES-PC', equipmentType: 'Desktop', linkedEquipmentIds: [monitor.data.id] }, token);
   assert.equal(computer.status, 201);
   const pdf = await api(`/api/equipments/${monitor.data.id}/barcode-label-pdf`, { headers: { Authorization: `Bearer ${token}` } });
   assert.equal(pdf.status, 200); assert.equal(pdf.headers.get('Content-Type'), 'application/pdf');

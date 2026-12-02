@@ -7,6 +7,9 @@ export interface Department {
   code: string;
   location: string;
   costCenter: string | null;
+  networkPoints?: number;
+  switchPorts?: number[];
+  networkLinks?: import('../shared/network.ts').NetworkLink[];
   accessConfigured?: boolean;
   accessActive?: boolean;
   accountId?: number | null;
@@ -33,6 +36,7 @@ export interface EquipmentItem {
   id: number;
   assetTag: string;
   serialNumber: string;
+  sesapiAssetNumber?: string | null;
   equipmentType: string;
   brand: string;
   model: string;

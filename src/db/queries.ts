@@ -32,7 +32,7 @@ function wrapDbError(context: string, error: unknown): Error {
     'code' in error &&
     (error as { code?: string }).code === '23505'
   ) {
-    return new Error('Registro duplicado: Patrimônio ou Número de Série já cadastrado.', {
+    return new Error('Registro duplicado: Patrimônio, N° SESAPI ou Número de Série já cadastrado.', {
       cause: error,
     });
   }
@@ -169,6 +169,7 @@ export async function listEquipments(filter: EquipmentFilter = {}) {
         or(
           ilike(equipments.assetTag, q),
           ilike(equipments.serialNumber, q),
+          ilike(equipments.sesapiAssetNumber, q),
           ilike(equipments.brand, q),
           ilike(equipments.model, q),
           ilike(equipments.currentHolderName, q)
@@ -181,6 +182,7 @@ export async function listEquipments(filter: EquipmentFilter = {}) {
         id: equipments.id,
         assetTag: equipments.assetTag,
         serialNumber: equipments.serialNumber,
+        sesapiAssetNumber: equipments.sesapiAssetNumber,
         equipmentType: equipments.equipmentType,
         brand: equipments.brand,
         model: equipments.model,
@@ -228,6 +230,7 @@ export async function getEquipmentDetail(id: number) {
         id: equipments.id,
         assetTag: equipments.assetTag,
         serialNumber: equipments.serialNumber,
+        sesapiAssetNumber: equipments.sesapiAssetNumber,
         equipmentType: equipments.equipmentType,
         brand: equipments.brand,
         model: equipments.model,
@@ -332,6 +335,7 @@ export async function findEquipmentByBarcode(code: string) {
         id: equipments.id,
         assetTag: equipments.assetTag,
         serialNumber: equipments.serialNumber,
+        sesapiAssetNumber: equipments.sesapiAssetNumber,
         equipmentType: equipments.equipmentType,
         brand: equipments.brand,
         model: equipments.model,
@@ -345,7 +349,8 @@ export async function findEquipmentByBarcode(code: string) {
       .where(
         or(
           eq(equipments.assetTag, normalized),
-          eq(equipments.serialNumber, normalized)
+          eq(equipments.serialNumber, normalized),
+          eq(equipments.sesapiAssetNumber, normalized)
         )
       )
       .limit(1);

@@ -1,6 +1,6 @@
 # PatriTI em vários computadores
 
-Abra **https://sistema-gestao-26.web.app** em todos os computadores. Esse é o sistema com banco compartilhado no Firebase. Use o código e a senha de setor definidos pelo TI. Também é possível instalar o PWA nesse endereço; o executável Windows já distribuído abre esse mesmo sistema por padrão.
+Abra **https://sistema-gestao-2.web.app** em todos os computadores. Esse é o sistema com banco compartilhado no Firebase. Use o código e a senha de setor definidos pelo TI. Também é possível instalar o PWA nesse endereço; o executável Windows já distribuído abre esse mesmo sistema por padrão.
 
 Não é necessário instalar um servidor ou criar um banco em cada computador. A edição Node.js e o modo local do executável têm bancos separados; não são a instalação compartilhada do Firebase.
 
@@ -13,6 +13,22 @@ Após a ativação, o TI cadastra os setores e suas senhas uma única vez em **S
 As sessões recebem atualizações do banco central sem precisar recarregar a página. A faixa **Modo compartilhado** indica a conexão. Os dados só são apresentados como sincronizados após confirmação do servidor. Sem internet, não há troca automática para um banco local. Redefinir a senha ou bloquear um setor revoga o acesso das sessões antigas; sair de um computador não encerra as sessões dos outros.
 
 Limpar os dados do navegador não apaga os registros já salvos no Firebase. Isso não substitui a política de backup e retenção do banco da organização.
+
+## Consultar o inventário sem internet
+
+1. Em cada computador autorizado, abra o sistema com internet e entre com seu setor. Aguarde **Dados sincronizados** e conclua qualquer atualização do aplicativo pelo aviso de recarregar.
+2. Clique em **Preparar consulta offline**. Crie uma senha exclusiva para a cópia, com pelo menos 12 caracteres, e salve-a neste dispositivo. Essa senha fica com você e não altera a senha do setor.
+3. A confirmação informa a quantidade de equipamentos e a validade. A cópia expira **24 horas após o preparo**. Renove-a com internet quando necessário; não há atualização automática da cópia salva.
+4. Sem internet, use **Consultar cópia offline** na faixa superior do aplicativo ou abra [a consulta offline](https://sistema-gestao-2.web.app/?offline-inventory=1). Digite a senha da cópia. É necessário ter preparado a cópia e carregado o aplicativo com internet anteriormente, no mesmo navegador/perfil.
+5. Consulte e pesquise patrimônios, séries, modelos, setores, situações e vínculos de computadores/periféricos. Não há cadastro, edição, chamados, mensagens, fila de alterações ou envio ao Firebase nessa tela. Cada computador consulta sua própria cópia; eles não se comunicam sem internet.
+
+O Firebase continua como banco principal, com os mesmos dados, regras e autenticação. A cópia offline é opcional, criptografada com AES-GCM e chave derivada da senha local; a senha e a chave não são persistidas pelo aplicativo. Ela inclui apenas campos do inventário autorizado, sem documentos/nomes de responsáveis, observações, endereços de rede, movimentações, chamados, mensagens ou credenciais. O Firestore continua usando cache apenas em memória.
+
+**Sair do sistema não apaga a cópia criptografada.** Use **Excluir cópia offline deste dispositivo** quando ela não for mais necessária. Isso remove somente a cópia, preservando o Firebase e o inventário local anterior. Limpar o armazenamento do navegador também remove a cópia offline; os registros no Firebase permanecem.
+
+Sem internet não é possível consultar um bloqueio recente pelo TI. Quem possui a senha da cópia já preparada pode consultá-la até a expiração. Ao detectar uma revogação durante o acesso online, o aplicativo tenta remover a cópia do mesmo usuário naquele navegador. Isso não é um mecanismo de apagamento remoto de todos os dispositivos. Use somente computadores autorizados e siga a política de proteção de dispositivos da organização.
+
+Para verificar a consulta num navegador automatizado, com dados fictícios e rede desativada: `node scripts/test-offline-ui.mjs`. O teste usa uma janela oculta e salva capturas em `.test-data/offline-ui/`; não acessa o banco de produção.
 
 ## Preservar os cadastros espalhados nos computadores
 

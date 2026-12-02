@@ -221,6 +221,12 @@ export function EquipmentDetailDrawer({
                   </div>
                 </div>
                 <div>
+                  <p className="text-xs text-slate-500">N° Patrimônio/SESAPI</p>
+                  <p className="mt-0.5 font-mono text-xs text-slate-900">
+                    {detail.equipment.sesapiAssetNumber || 'Não informado'}
+                  </p>
+                </div>
+                <div>
                   <p className="text-xs text-slate-500">Número de Série</p>
                   <p className="mt-0.5 font-mono text-xs text-slate-900">
                     {detail.equipment.serialNumber}

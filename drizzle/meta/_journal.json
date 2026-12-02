@@ -15,6 +15,27 @@
       "when": 1795027776991,
       "tag": "0001_mixed_exiles",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795612387402,
+      "tag": "0002_exotic_doctor_doom",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795612616447,
+      "tag": "0003_confused_phalanx",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795617746782,
+      "tag": "0004_dry_zarek",
+      "breakpoints": true
     }
   ]
 }

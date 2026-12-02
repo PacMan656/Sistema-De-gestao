@@ -1,0 +1,72 @@
+const { app, BrowserWindow } = require('electron');
+const express = require('express');
+const path = require('node:path');
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const { randomBytes } = require('node:crypto');
+const directory = path.resolve(process.argv[2]);
+app.setPath('userData', path.join(directory, 'profile'));
+app.disableHardwareAcceleration();
+let server; let window;
+const timeout = setTimeout(() => { console.error('Offline browser test timed out.'); app.exit(1); }, 90000);
+app.whenReady().then(async () => {
+  const site = express(); site.use(express.static(path.join(directory, 'site')));
+  server = site.listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const url = base + '/?offline-inventory=1';
+  window = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, partition: 'offline-test-' + randomBytes(8).toString('hex') } });
+  const page = window.webContents; const network = [];
+  page.session.webRequest.onBeforeRequest((details, callback) => {
+    const target = new URL(details.url);
+    const blocked = target.origin !== base || target.pathname.startsWith('/api/') || target.pathname.startsWith('/__/firebase/');
+    if (blocked) network.push(target.pathname);
+    callback({ cancel: blocked });
+  });
+  const evaluate = code => page.executeJavaScript(code);
+  const waitFor = async condition => {
+    const deadline = Date.now() + 20000;
+    while (!await evaluate(condition)) { if (Date.now() >= deadline) throw new Error('UI condition failed: ' + condition); await new Promise(resolve => setTimeout(resolve, 100)); }
+  };
+  const click = text => evaluate(`Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === ${JSON.stringify(text)}).click()`);
+  const fillPassword = async password => { await evaluate("document.querySelector('input[name=offlinePassword]').focus()"); await page.insertText(password); };
+  await page.loadURL(url);
+  await waitFor("document.body.innerText.includes('Nenhuma cópia offline foi preparada')");
+  await evaluate('navigator.serviceWorker.ready.then(() => true)');
+  await waitFor('Boolean(navigator.serviceWorker.controller)');
+  const fixture = fs.readFileSync(path.join(directory, 'fixture.js'), 'utf8');
+  await evaluate(fixture);
+  const secret = randomBytes(24).toString('hex');
+  assert.equal(await evaluate(`offlineFixture.seed(${JSON.stringify(secret)})`), true);
+  // Reload with the browser network disabled: the actual service worker supplies
+  // the app, and the inventory is read from encrypted IndexedDB, without Auth.
+  page.session.enableNetworkEmulation({ offline: true });
+  await page.loadURL(url);
+  await waitFor("Boolean(document.querySelector('input[name=offlinePassword]'))");
+  await fillPassword('incorrect password');
+  await evaluate('document.querySelector("form").requestSubmit()');
+  await waitFor("document.body.innerText.includes('Senha da cópia incorreta')");
+  assert.equal(await evaluate("document.body.innerText.includes('PC-OFFLINE-001')"), false);
+  await fillPassword(secret);
+  await evaluate('document.querySelector("form").requestSubmit()');
+  await waitFor("document.body.innerText.includes('SER-PC-OFFLINE')");
+  assert.equal(await evaluate("document.body.innerText.includes('PRIVATE_DOCUMENT')"), false);
+  await click('Consultar vínculos');
+  await waitFor("document.body.innerText.includes('MON-OFFLINE-001 (Monitor)')");
+  await new Promise(resolve => setTimeout(resolve, 300));
+  fs.writeFileSync(path.join(directory, 'desktop.png'), (await page.capturePage()).toPNG());
+  window.setSize(390, 844);
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'), true);
+  fs.writeFileSync(path.join(directory, 'mobile.png'), (await page.capturePage()).toPNG());
+  await click('Bloquear consulta');
+  assert.equal(await evaluate("document.body.innerText.includes('SER-PC-OFFLINE')"), false);
+  await click('Excluir cópia offline deste dispositivo');
+  await click('Confirmar exclusão da cópia');
+  await waitFor("document.body.innerText.includes('Cópia offline excluída deste dispositivo.')");
+  await evaluate(fixture);
+  assert.equal(await evaluate('offlineFixture.readOfflineCopy().then(copy => copy === undefined)'), true);
+  assert.equal(await evaluate('offlineFixture.legacyValue()'), 'preserved');
+  assert.deepEqual(network, [], 'Read-only offline access must not call Firebase or APIs');
+  console.log('Offline browser passed: encrypted copy, wrong-password rejection, service-worker reload without network, links, mobile layout, deletion preserves other database; zero API/Firebase calls.');
+  clearTimeout(timeout); window.destroy(); server.close(); app.exit(0);
+}).catch(error => { console.error(error.message); clearTimeout(timeout); server?.close(); window?.destroy(); app.exit(1); });

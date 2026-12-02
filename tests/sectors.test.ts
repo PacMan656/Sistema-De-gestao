@@ -28,7 +28,7 @@ async function request(path: string, method = 'GET', body?: unknown, token?: str
 const adminPassword = 'Senha-segura-admin-123';
 const sectorPassword = 'Senha-inicial-setor-123';
 function asset(tag: string, departmentId: number, equipmentType = 'Monitor') {
-  return { assetTag: tag, serialNumber: `SN-${tag}`, equipmentType, brand: 'Fabricante', model: 'Modelo', departmentId, responsibleCompany: 'Empresa', ownershipType: 'Próprio', operationalStatus: 'Disponível', manufactureYear: 2026, connectionInterface: 'N/A', connectionStatus: 'Não Verificado' };
+  return { assetTag: tag, serialNumber: `SN-${tag}`, sesapiAssetNumber: `sesapi-${tag}`, equipmentType, brand: 'Fabricante', model: 'Modelo', departmentId, responsibleCompany: 'Empresa', ownershipType: 'Próprio', operationalStatus: 'Disponível', manufactureYear: 2026, connectionInterface: 'N/A', connectionStatus: 'Não Verificado' };
 }
 
 test('TI provisions sectors; sector passwords authenticate and inventory is isolated', async () => {
@@ -71,11 +71,43 @@ test('TI provisions sectors; sector passwords authenticate and inventory is isol
   assert.equal((await request('/equipments', 'POST', asset('UNCONFIGURED', 3), adminToken)).response.status, 400);
   assert.equal((await request('/equipments', 'POST', asset('FORBIDDEN', 2), token)).response.status, 403);
   const monitor = await create(asset('MON-001', 2));
+  assert.equal(monitor.sesapiAssetNumber, 'SESAPI-MON-001');
+  assert.equal((await request('/equipments/by-barcode/sesapi-mon-001', 'GET', undefined, adminToken)).data.id, monitor.id);
+  assert.equal((await request('/equipments', 'POST', { ...asset('DUP-001', 2), sesapiAssetNumber: 'SESAPI-MON-001' }, adminToken)).response.status, 409);
+  assert.equal((await request('/equipments', 'POST', { ...asset('EMPTY-001', 2), sesapiAssetNumber: '  ' }, adminToken)).response.status, 400);
+  // Telefone GRANDSTREAM usa o ramal no lugar dos patrimônios.
+  const phone = { ...asset('RAMAL-2045', ops.data.id), brand: 'GRANDSTREAM', sesapiAssetNumber: '' };
+  assert.equal((await request('/equipments', 'POST', { ...phone, assetTag: 'PAT-2045' }, adminToken)).response.status, 400);
+  assert.equal((await request('/equipments', 'POST', phone, adminToken)).response.status, 201);
+  assert.equal((await request('/equipments', 'POST', { ...phone, brand: 'Outra', equipmentType: 'Telefone', assetTag: 'PAT-1', serialNumber: 'SN-TEL' }, adminToken)).response.status, 400);
+  // Periférico pode ficar sem série e patrimônios, inclusive em vários ativos.
+  const bare = { ...asset('', ops.data.id, 'Periférico'), assetTag: '', serialNumber: '', sesapiAssetNumber: '' };
+  for (let index = 0; index < 2; index++) {
+    const saved = await request('/equipments', 'POST', bare, adminToken);
+    assert.equal(saved.response.status, 201, JSON.stringify(saved.data));
+    assert.match(saved.data.assetTag, /^SEM-PAT-/);
+    assert.equal(saved.data.sesapiAssetNumber, null);
+  }
+  assert.equal((await request('/equipments', 'POST', { ...bare, equipmentType: 'Nobreak' }, adminToken)).response.status, 400);
+  // Contrato dispensa o N° SESAPI, inclusive em vários ativos; os vazios não colidem.
+  for (const tag of ['CTR-001', 'CTR-002']) {
+    const contracted = await request('/equipments', 'POST', { ...asset(tag, ops.data.id), sesapiAssetNumber: '', ownershipType: 'Contratado', contractNumber: 'CT-1', supplierName: 'Locadora' }, adminToken);
+    assert.equal(contracted.response.status, 201, JSON.stringify(contracted.data));
+    assert.equal(contracted.data.sesapiAssetNumber, null);
+  }
   const keyboard = await create(asset('KEY-001', 2, 'Periférico'));
   const desktopData = { ...asset('PC-001', 2, 'Desktop'), linkedEquipmentIds: [monitor.id, keyboard.id] };
   const desktop = await create(desktopData);
   const notebook = await create(asset('NB-001', 2, 'Notebook'));
+  const points = (...links: [number | null, number | null][]) => ({ networkLinks: links.map(([port, equipmentId]) => ({ port, equipmentId })) });
   const foreign = await create(asset('OPS-001', ops.data.id));
+  const network = points([1, monitor.id], [2, null]);
+  assert.equal((await request('/departments/2/network', 'PUT', network, token)).response.status, 403);
+  assert.equal((await request('/departments/2/network', 'PUT', network, adminToken)).response.status, 200);
+  for (const invalid of [points([2, null]), points([49, null]), points([null, monitor.id]), points([5, foreign.id], [5, null])]) {
+    assert.equal((await request(`/departments/${ops.data.id}/network`, 'PUT', invalid, adminToken)).response.status, 400);
+  }
+  assert.deepEqual((await request('/departments', 'GET', undefined, token)).data[0].networkLinks, network.networkLinks);
   const mine = await request(`/equipments?departmentId=${ops.data.id}`, 'GET', undefined, token);
   assert.equal(mine.data.length, 4); assert.ok(mine.data.every((item: any) => item.departmentId === 2));
   assert.equal((await request(`/equipments/${foreign.id}`, 'GET', undefined, token)).response.status, 404);

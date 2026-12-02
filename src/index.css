@@ -52,6 +52,14 @@ button:focus-visible, a:focus-visible { outline: 2px solid #2563eb; outline-offs
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
 
+/* Teste de impressora: com a folha montada, só ela vai para o papel. */
+.print-sheet { display: none; }
+.print-sheet, .print-sheet * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+@media print {
+  body:has(> .print-sheet) > :not(.print-sheet) { display: none !important; }
+  body > .print-sheet { display: block; }
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

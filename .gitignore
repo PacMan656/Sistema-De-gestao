@@ -10,6 +10,7 @@ data/
 !.env.example
 !.env.firebase.example
 .firebase/
+.lan/
 .firebase.deploy.json
 .firebaserc
 firebase-applet-config.json
@@ -20,6 +21,7 @@ firebase-applet-config.json
 *.key
 release/
 desktop/staging/
+desktop/lan-client-staging/
 functions/lib/
 functions/.env*
 !functions/.env.example

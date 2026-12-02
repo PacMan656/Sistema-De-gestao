@@ -10,10 +10,11 @@ export default defineConfig(({ mode }) => {
   const base = process.env.VITE_BASE_PATH || (local ? '/Sistema-De-gestao/' : '/');
   return {
     base,
-    build: { target: 'es2022' },
+    build: { target: 'es2022', ...(mode === 'lan' ? { outDir: '.lan/dist' } : {}) },
     optimizeDeps: { exclude: local ? ['@electric-sql/pglite'] : [] },
     worker: { format: 'es' },
     plugins: [
+      { name: 'patriti-edition', transformIndexHtml: () => [{ tag: 'meta', attrs: { name: 'patriti-edition', content: mode }, injectTo: 'head' }] },
       {
         name: 'patriti-browser-storage',
         enforce: 'pre',
@@ -55,7 +56,7 @@ export default defineConfig(({ mode }) => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const distDir = path.resolve(import.meta.dirname, mode === 'lan' ? '.lan/dist' : 'dist');
           const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {

@@ -1,0 +1,13 @@
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { build as bundle } from 'esbuild';
+import { build } from 'vite';
+const require = createRequire(import.meta.url);
+const directory = path.resolve('.test-data/offline-ui');
+await build({ mode: 'firebase', build: { outDir: path.join(directory, 'site'), emptyOutDir: true } });
+await bundle({ entryPoints: ['tests/offlineBrowser.fixture.ts'], outfile: path.join(directory, 'fixture.js'), bundle: true, platform: 'browser', format: 'iife', globalName: 'offlineFixture' });
+const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
+const child = spawn(require('electron'), ['tests/offlineBrowser.cjs', directory], { windowsHide: true, env, stdio: 'inherit' });
+child.on('exit', code => { process.exitCode = code ?? 1; });
+child.on('error', () => { console.error('Não foi possível iniciar o teste de consulta offline.'); process.exitCode = 1; });

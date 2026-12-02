@@ -105,6 +105,7 @@ export function buildResponsibilityTermPdf(record: TermRecord): Promise<Uint8Arr
     // Section 2: Equipment specs
     drawSectionHeader('2. ESPECIFICAÇÕES DO EQUIPAMENTO E PROPRIEDADE');
     drawKeyValueRow('Nº de Patrimônio:', equipment.assetTag);
+    drawKeyValueRow('N° Patrimônio/SESAPI:', equipment.sesapiAssetNumber || 'Não informado');
     drawKeyValueRow('Nº de Série:', equipment.serialNumber);
     drawKeyValueRow(
       'Tipo / Marca / Modelo:',
@@ -225,6 +226,7 @@ export function buildResponsibilityTermPdf(record: TermRecord): Promise<Uint8Arr
 }
 
 export interface InventoryExportRow {
+  sesapiAssetNumber?: string | null;
   assetTag: string;
   serialNumber: string;
   equipmentType: string;
@@ -283,11 +285,12 @@ export function buildInventoryReportPdf(
     };
 
     const cols = [
-      { label: 'Patrimônio', x: 36, w: 78 },
-      { label: 'Série', x: 114, w: 88 },
-      { label: 'Tipo', x: 202, w: 66 },
-      { label: 'Marca / Modelo', x: 268, w: 145 },
-      { label: 'Setor', x: 413, w: 62 },
+      { label: 'Patrimônio', x: 36, w: 70 },
+      { label: 'SESAPI', x: 106, w: 60 },
+      { label: 'Série', x: 166, w: 80 },
+      { label: 'Tipo', x: 246, w: 60 },
+      { label: 'Marca / Modelo', x: 306, w: 117 },
+      { label: 'Setor', x: 423, w: 52 },
       { label: 'Propriedade', x: 475, w: 78 },
       { label: 'Status', x: 553, w: 80 },
       { label: 'Portador Atual', x: 633, w: 110 },
@@ -323,6 +326,7 @@ export function buildInventoryReportPdf(
       doc.fillColor('#0F172A').font('Helvetica').fontSize(7.8);
       const values = [
         item.assetTag,
+        item.sesapiAssetNumber || '—',
         item.serialNumber,
         item.equipmentType,
         `${item.brand} ${item.model}`,

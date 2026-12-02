@@ -2,9 +2,10 @@ import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { departments, users } from '../db/schema.ts';
 import { createAccount, findSectorAccount, setAccountActive, setAccountPassword } from '../db/accounts.ts';
-import { listSectorDepartments, saveDepartment } from '../db/sectors.ts';
+import { listSectorDepartments, saveDepartment, saveSectorNetwork } from '../db/sectors.ts';
 import { saveInventoryEquipment } from '../db/inventory.ts';
 import * as queries from '../db/queries.ts';
+import { sectorNetworkSchema } from '../shared/network.ts';
 import { checkinMovementSchema, checkoutMovementSchema, createDepartmentSchema, departmentSchema, equipmentFormSchema, loginSchema, passwordSchema, createIncidentSchema } from '../shared/validation.ts';
 import { verifyPassword } from '../server/services/passwordService.ts';
 import type { AppUserContext } from '../server/middleware/auth.ts';
@@ -77,6 +78,8 @@ export function createLocalApi(storage: LocalSessionStore, sessionKey = 'patriti
       }
       if (route === '/departments' && method === 'GET') return json(await listSectorDepartments(scopedDepartment(user)));
       if (route === '/departments' && method === 'POST') { admin(user); const input = createDepartmentSchema.parse(body); return json(await saveDepartment(input, undefined, input.password), 201); }
+      const networkMatch = route.match(/^\/departments\/(\d+)\/network$/);
+      if (networkMatch && method === 'PUT') { admin(user); return json(await saveSectorNetwork(Number(networkMatch[1]), sectorNetworkSchema.parse(body))); }
       const departmentMatch = route.match(/^\/departments\/(\d+)(\/access)?$/);
       if (departmentMatch) {
         admin(user); const id = Number(departmentMatch[1]);
@@ -99,7 +102,7 @@ export function createLocalApi(storage: LocalSessionStore, sessionKey = 'patriti
       if (route === '/equipments/export') {
         admin(user); const rows = await queries.listEquipments(filter);
         if (query.get('format') === 'pdf') return pdfResponse(await (await import('../shared/pdf.ts')).buildInventoryReportPdf(rows, 'Inventário local do navegador'));
-        const columns = ['assetTag', 'serialNumber', 'equipmentType', 'brand', 'model', 'departmentCode', 'operationalStatus'] as const;
+        const columns = ['assetTag', 'sesapiAssetNumber', 'serialNumber', 'equipmentType', 'brand', 'model', 'departmentCode', 'operationalStatus'] as const;
         const cell = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`;
         const csv = '\uFEFF' + [columns.map(cell).join(';'), ...rows.map((row) => columns.map((column) => cell(row[column])).join(';'))].join('\r\n');
         return new Response(csv, { headers: { 'Content-Type': 'text/csv; charset=utf-8' } });

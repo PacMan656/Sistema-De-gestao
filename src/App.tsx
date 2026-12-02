@@ -17,6 +17,8 @@ import {
   Shield,
   Terminal,
   X,
+  Network,
+  Keyboard,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { LoginScreen, OnboardingScreen } from './components/AuthGate.tsx';
@@ -34,12 +36,16 @@ import {
   IncidentStatusLabel,
   OperationalStatusLabel,
 } from './components/StatusText.tsx';
+import { DeviceTestView } from './components/DeviceTestView.tsx';
+import { NetworkView }from './components/NetworkView.tsx';
 import { SectorAdminView } from './components/SectorAdminView.tsx';
 import { SectorInventoryView } from './components/SectorInventoryView.tsx';
 import { LocalDataControls } from './components/LocalDataControls.tsx';
-import { isLocalMode, isFirebaseMode } from './lib/runtime.ts';
+import { isLocalMode, isFirebaseMode, isLanMode } from './lib/runtime.ts';
 import { SharedAccessGateway } from './components/SharedAccessGateway.tsx';
 import { SharedDataStatus } from './components/SharedDataStatus.tsx';
+import { OfflineInventoryPage } from './components/OfflineInventory.tsx';
+import { OFFLINE_INVENTORY_PARAMETER } from './offline/inventoryCopy.ts';
 import { LOCAL_BACKUP_PARAMETER } from './shared/deployment.ts';
 import { ChangePassword } from './components/ChangePassword.tsx';
 import { PwaStatus } from './components/PwaStatus.tsx';
@@ -58,13 +64,13 @@ import type {
   MovementRecord,
 } from './types/domain.ts';
 
-type NavTab = 'overview' | 'inventory' | 'movements' | 'helpdesk' | 'users';
+type NavTab = 'overview' | 'inventory' | 'movements' | 'helpdesk' | 'users' | 'network' | 'tests';
 
 function WorkspaceApp() {
   const { appUser, departments, idToken, loading, logout, sharedWorkspace, sharedError } = useAuth();
   const { connected, liveAlerts, dismissAlert } = useSocket();
 
-  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [activeTab, setActiveTab] = useState<NavTab>(isLanMode ? 'helpdesk' : 'overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const [loadedEquipments, setEquipments] = useState<EquipmentItem[]>([]);
@@ -120,7 +126,10 @@ function WorkspaceApp() {
     setDataLoading(true);
     setDataError(null);
     try {
-      if (appUser.role === 'admin_ti') {
+      if (isLanMode) {
+        setEquipments([]); setMovements([]);
+        setIncidents(await apiFetch<IncidentItem[]>('/api/incidents', idToken));
+      } else if (appUser.role === 'admin_ti') {
         const [eqRes, movRes, incRes] = await Promise.all([
           apiFetch<EquipmentItem[]>('/api/equipments', idToken),
           apiFetch<MovementRecord[]>('/api/movements', idToken),
@@ -152,7 +161,7 @@ function WorkspaceApp() {
   }, [loadWorkspaceData]);
 
   useEffect(() => {
-    if (appUser && appUser.role !== 'admin_ti' && !['helpdesk', 'inventory'].includes(activeTab)) {
+    if (appUser && appUser.role !== 'admin_ti' && !['helpdesk', 'inventory', 'tests'].includes(activeTab)) {
       setActiveTab('inventory');
     }
   }, [appUser, activeTab]);
@@ -193,6 +202,7 @@ function WorkspaceApp() {
       const match =
         eq.assetTag.toLowerCase().includes(q) ||
         eq.serialNumber.toLowerCase().includes(q) ||
+        (eq.sesapiAssetNumber || '').toLowerCase().includes(q) ||
         eq.brand.toLowerCase().includes(q) ||
         eq.model.toLowerCase().includes(q) ||
         (eq.currentHolderName || '').toLowerCase().includes(q);
@@ -212,17 +222,23 @@ function WorkspaceApp() {
     (i) => i.status !== 'Resolvido'
   ).length;
 
-  const navItems: { id: NavTab; label: string; icon: typeof LayoutDashboard }[] = isAdmin
+  const testsNav = { id: 'tests' as const, label: 'Testes de Periféricos', icon: Keyboard };
+
+  const navItems: { id: NavTab; label: string; icon: typeof LayoutDashboard }[] = isLanMode
+    ? [{ id: 'helpdesk', label: 'Comunicação e Chamados', icon: MessageSquare }, testsNav, ...(isAdmin ? [{ id: 'users' as const, label: 'Setores e Acessos Locais', icon: Shield }] : [])]
+    : isAdmin
     ? [
         { id: 'overview', label: 'Visão Geral', icon: LayoutDashboard },
         { id: 'inventory', label: 'Inventário de TI', icon: Laptop },
         { id: 'movements', label: 'Movimentações', icon: ArrowLeftRight },
         { id: 'helpdesk', label: 'Helpdesk & Chat', icon: MessageSquare },
         { id: 'users', label: 'Setores e Acessos', icon: Shield },
+        { id: 'network', label: 'Infraestrutura de Rede', icon: Network },
+        testsNav,
       ]
-    : [{ id: 'inventory', label: 'Equipamentos do Setor', icon: Laptop }, { id: 'helpdesk', label: 'Comunicação & Chamados', icon: MessageSquare }];
+    : [{ id: 'inventory', label: 'Equipamentos do Setor', icon: Laptop }, { id: 'helpdesk', label: 'Comunicação & Chamados', icon: MessageSquare }, testsNav];
 
-  const currentTab: NavTab = isAdmin || activeTab === 'inventory' || activeTab === 'helpdesk' ? activeTab : 'inventory';
+  const currentTab: NavTab = isLanMode ? activeTab === 'tests' || (isAdmin && activeTab === 'users') ? activeTab : 'helpdesk' : isAdmin || ['inventory', 'helpdesk', 'tests'].includes(activeTab) ? activeTab : 'inventory';
 
   const activeNavLabel =
     navItems.find((n) => n.id === currentTab)?.label ||
@@ -437,7 +453,7 @@ function WorkspaceApp() {
               <span>{isLocalMode ? 'Dados neste navegador' : connected ? 'Tempo Real Conectado' : 'Conectando...'}</span>
             </span>
 
-            {isAdmin ? (
+            {isAdmin && !isLanMode ? (
               <button
                 type="button"
                 onClick={openNewEquipment}
@@ -902,6 +918,9 @@ function WorkspaceApp() {
                               <div className="text-[11px] text-slate-500">
                                 {eq.serialNumber}
                               </div>
+                              {eq.sesapiAssetNumber && (
+                                <div className="text-[11px] text-slate-500">SESAPI: {eq.sesapiAssetNumber}</div>
+                              )}
                             </td>
                             <td className="py-3 px-4">
                               <div className="font-medium text-slate-900">
@@ -1096,9 +1115,11 @@ function WorkspaceApp() {
 
           {/* HELPDESK REALTIME TAB */}
           {currentTab === 'helpdesk' && <HelpdeskRealtimeView />}
+          {currentTab === 'tests' && <DeviceTestView />}
 
           {/* USERS & RBAC ADMIN TAB */}
           {currentTab === 'users' && isAdmin && <SectorAdminView />}
+          {currentTab === 'network' && isAdmin && <NetworkView />}
           {!isAdmin && currentTab === 'inventory' && <SectorInventoryView equipment={equipments} loading={dataLoading} onSelect={setDetailEquipmentId} />}
         </main>
       </div>
@@ -1204,9 +1225,11 @@ function SessionWorkspace() {
 }
 
 export default function App() {
+  if (isFirebaseMode && new URLSearchParams(location.search).get(OFFLINE_INVENTORY_PARAMETER) === '1') return <><PwaStatus /><OfflineInventoryPage /></>;
   if (isLocalMode && new URLSearchParams(location.search).get(LOCAL_BACKUP_PARAMETER) !== '1') return <SharedAccessGateway />;
   return (
     <><PwaStatus />
+    {isLanMode && <section className="border-b border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950"><div className="max-w-[1440px] mx-auto"><strong>Comunicação na rede local.</strong> Mensagens e chamados ficam neste servidor, sem depender de internet. O Marcos-dev precisa permanecer ligado. Acessos e registros locais são separados do Firebase; não há sincronização automática com a nuvem.</div></section>}
     <AuthProvider>
       <LocalDataControls />
       <SharedDataStatus />
