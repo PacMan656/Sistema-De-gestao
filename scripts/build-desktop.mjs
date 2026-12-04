@@ -22,7 +22,7 @@ function copyPackage(name, from = process.cwd()) {
   for (const dependency of Object.keys(packageJson.dependencies || {})) copyPackage(dependency, source);
 }
 copyPackage('@electric-sql/pglite'); copyPackage('pdfkit');
-fs.copyFileSync('desktop/main.cjs', path.join(root, 'main.cjs'));
+for (const file of ['main.cjs', 'preload.cjs', 'netscan.cjs']) fs.copyFileSync(`desktop/${file}`, path.join(root, file));
 fs.copyFileSync('desktop/firebase-default.json', path.join(root, 'firebase-default.json'));
 const dependencies = Object.fromEntries(['@electric-sql/pglite', 'pdfkit'].map(name => [name, JSON.parse(fs.readFileSync(path.join(root, 'node_modules', name, 'package.json'), 'utf8')).version]));
 fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'patriti-desktop', version: '1.0.0', description: 'Inventário de TI e helpdesk por setor', author: 'Equipe PatriTI', main: 'main.cjs', type: 'module', private: true, dependencies }));

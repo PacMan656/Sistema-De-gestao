@@ -1,4 +1,5 @@
-const { app, BrowserWindow, dialog, utilityProcess, session } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, utilityProcess, session } = require('electron');
+const { scanNetwork } = require('./netscan.cjs');
 const path = require('node:path');
 const fs = require('node:fs');
 app.setName('PatriTI');
@@ -25,13 +26,20 @@ else {
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     function show(url) {
       const origin = new URL(url).origin;
-      window = new BrowserWindow({ width: 1280, height: 900, minWidth: 360, minHeight: 600, title: 'PatriTI', autoHideMenuBar: true, webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, devTools: false } });
+      window = new BrowserWindow({ width: 1280, height: 900, minWidth: 360, minHeight: 600, title: 'PatriTI', autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, devTools: false } });
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       window.webContents.on('will-navigate', (event, destination) => { if (new URL(destination).origin !== origin) event.preventDefault(); });
       window.webContents.on('will-attach-webview', event => event.preventDefault());
       window.webContents.on('did-fail-load', (_event, code) => { if (code !== -3) dialog.showErrorBox('Falha ao carregar', 'Não foi possível abrir o PatriTI. Verifique a conexão ou reinicie o aplicativo.'); });
       void window.loadURL(url);
     }
+    ipcMain.handle('patriti:scan-network', async event => {
+      try {
+        // Only the application's own top page may scan the local network.
+        if (!window || event.senderFrame !== window.webContents.mainFrame) throw new Error('Origem não autorizada.');
+        return { devices: await scanNetwork() };
+      } catch (error) { return { error: error.message }; }
+    });
     if (remote) { show(remote); return; }
     backend = utilityProcess.fork(path.join(root, 'server.mjs'), [], { env: { ...process.env, NODE_ENV: 'production', PATRITI_DESKTOP: '1', PATRITI_ROOT_DIR: root, PATRITI_DATA_DIR: data, HOST: '127.0.0.1', PORT: '0', SQL_HOST: '', JWT_SECRET: '', APP_URL: '', SETUP_TOKEN: '' }, stdio: 'pipe', serviceName: 'PatriTI local' });
     const timeout = setTimeout(() => { dialog.showErrorBox('Inicialização', 'O banco de dados não iniciou dentro do prazo. Reinicie o aplicativo.'); app.quit(); }, 90000);

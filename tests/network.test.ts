@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assignPort, networkLinksOf, resizeNetworkLinks } from '../src/shared/network.ts';
+import { assignPort, confirmDevice, devicesMissingFrom, networkLinksOf, resizeNetworkLinks, sectorNetworkSchema } from '../src/shared/network.ts';
 
 test('network points take free ports, keep existing links and read the first saved format', () => {
   const first = resizeNetworkLinks([{ port: 2, equipmentId: 7 }], 3, [1, 3]);
@@ -17,4 +17,15 @@ test('assigning a port moves the equipment and creates missing points', () => {
   assert.deepEqual(assignPort(links, 7, 2), [{ port: 1, equipmentId: null }, { port: 2, equipmentId: 7 }]);
   assert.deepEqual(assignPort(links, 8, 9), [...links, { port: 9, equipmentId: 8 }]);
   assert.deepEqual(assignPort(links, 7, null), [{ port: 1, equipmentId: null }, { port: 2, equipmentId: null }]);
+});
+
+test('a scanned device is found by what disappears and is recorded on one point only', () => {
+  const pc = { ip: '10.0.0.2', mac: 'AA-BB-CC-00-00-01', name: 'pc' };
+  const printer = { ip: '10.0.0.3', mac: 'AA-BB-CC-00-00-02', name: '' };
+  assert.deepEqual(devicesMissingFrom([pc, printer], [printer]), [pc]);
+  const saved = confirmDevice([{ port: 1, equipmentId: 7, mac: pc.mac }, { port: 2, equipmentId: null, mac: printer.mac }], 9, pc.mac, 7);
+  assert.deepEqual(saved, [{ port: 1, equipmentId: null }, { port: 2, equipmentId: null, mac: printer.mac }, { port: 9, equipmentId: 7, mac: pc.mac }]);
+  assert.deepEqual(confirmDevice(saved, 9, printer.mac, null)[2], { port: 9, equipmentId: null, mac: printer.mac });
+  assert.deepEqual(sectorNetworkSchema.parse({ networkLinks: saved }).networkLinks, saved);
+  assert.equal(sectorNetworkSchema.safeParse({ networkLinks: [{ port: 1, equipmentId: null, mac: 'x' }] }).success, false);
 });

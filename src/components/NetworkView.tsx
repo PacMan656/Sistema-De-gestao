@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { apiFetch } from '../lib/api.ts';
 import { isFirebaseMode } from '../lib/runtime.ts';
 import { MAX_NETWORK_POINTS, networkLinksOf, networkPointName, resizeNetworkLinks, SWITCH_PORT_COUNT, type NetworkLink } from '../shared/network.ts';
+import { SwitchScanPanel } from './SwitchScanPanel.tsx';
 import type { Department, EquipmentItem } from '../types/domain.ts';
 
 // Odd ports on the top row and even ports below, as printed on the switch.
@@ -52,7 +53,8 @@ export function NetworkView() {
 
   const select = (id: number | null) => { setSelectedId(id); setDraft(null); setQuantity(''); setError(null); setNotice(null); };
   const edit = (next: NetworkLink[]) => { setNotice(null); setDraft(next); };
-  const change = (index: number, values: Partial<NetworkLink>) => edit(links.map((link, position) => position === index ? { ...link, ...values } : link));
+  // A different equipment on the point invalidates the device recognised there.
+  const change = (index: number, values: Partial<NetworkLink>) => edit(links.map((link, position) => { if (position !== index) return link; const { mac, ...rest } = link; return { ...rest, ...(mac && !('equipmentId' in values) ? { mac } : {}), ...values }; }));
   const togglePort = (port: number) => {
     const current = links.findIndex((link) => link.port === port);
     const free = links.findIndex((link) => !link.port);
@@ -60,13 +62,14 @@ export function NetworkView() {
     else if (free >= 0) change(free, { port });
     else if (links.length < MAX_NETWORK_POINTS) edit([...links, { port, equipmentId: null }]);
   };
-  const save = async () => {
-    if (!idToken || !selected) return;
+  const save = async (next: NetworkLink[]) => {
+    if (!idToken || !selected) return false;
     setBusy(true); setError(null); setNotice(null);
     try {
-      await apiFetch(`/api/departments/${selected.id}/network`, idToken, { method: 'PUT', body: JSON.stringify({ networkLinks: links }) });
+      await apiFetch(`/api/departments/${selected.id}/network`, idToken, { method: 'PUT', body: JSON.stringify({ networkLinks: next }) });
       await load(); setDraft(null); setNotice(`Rede do setor ${selected.name} salva.`);
-    } catch (error) { setError(error instanceof Error ? error.message : 'Não foi possível salvar.'); }
+      return true;
+    } catch (error) { setError(error instanceof Error ? error.message : 'Não foi possível salvar.'); return false; }
     finally { setBusy(false); }
   };
 
@@ -101,8 +104,10 @@ export function NetworkView() {
           <td className="py-1.5 pr-3 w-36"><select aria-label={`Porta do ponto ${name}`} value={link.port ?? ''} disabled={busy} onChange={(event) => change(index, { port: event.target.value ? Number(event.target.value) : null })} className="form-input"><option value="">Sem porta</option>{PORTS.filter((port) => port === link.port || (!otherPorts.includes(port) && !links.some((item) => item.port === port))).map((port) => <option key={port} value={port}>{port}</option>)}</select></td>
           <td className="py-1.5"><select aria-label={`Equipamento do ponto ${name}`} value={link.equipmentId ?? ''} disabled={busy} onChange={(event) => change(index, { equipmentId: event.target.value ? Number(event.target.value) : null })} className="form-input"><option value="">Sem equipamento</option>{stale && <option value={link.equipmentId!}>Equipamento saiu do setor: remova o vínculo</option>}{sectorEquipments.filter((item) => item.id === link.equipmentId || !links.some((other) => other.equipmentId === item.id)).map((item) => <option key={item.id} value={item.id}>{describe(item.id)}</option>)}</select></td></tr>;
       })}</tbody></table></div>}
-      {selected && <div className="flex flex-wrap justify-between items-center gap-3"><p className="text-sm"><strong>{links.length}</strong> pontos · {links.filter((link) => link.port).length} com porta · {links.filter((link) => link.equipmentId).length} com equipamento{draft ? ' · alterações não salvas' : ''}</p><div className="flex gap-2">{draft && <button type="button" disabled={busy} onClick={() => setDraft(null)} className="min-h-11 px-4 rounded-lg border border-slate-300 text-sm">Descartar</button>}<button type="button" disabled={busy || !draft} onClick={() => void save()} className="min-h-11 px-5 rounded-lg bg-blue-600 text-white text-sm font-semibold disabled:opacity-50">{busy ? 'Salvando...' : 'Salvar mapeamento'}</button></div></div>}
+      {selected && <div className="flex flex-wrap justify-between items-center gap-3"><p className="text-sm"><strong>{links.length}</strong> pontos · {links.filter((link) => link.port).length} com porta · {links.filter((link) => link.equipmentId).length} com equipamento{draft ? ' · alterações não salvas' : ''}</p><div className="flex gap-2">{draft && <button type="button" disabled={busy} onClick={() => setDraft(null)} className="min-h-11 px-4 rounded-lg border border-slate-300 text-sm">Descartar</button>}<button type="button" disabled={busy || !draft} onClick={() => void save(links)} className="min-h-11 px-5 rounded-lg bg-blue-600 text-white text-sm font-semibold disabled:opacity-50">{busy ? 'Salvando...' : 'Salvar mapeamento'}</button></div></div>}
     </section>
+
+    <SwitchScanPanel sectors={sectors} equipments={equipments} selected={selected} describe={describe} blocked={busy || draft !== null} onSave={save} />
 
     <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
       <label className="block text-sm font-medium">Localizar ponto para manutenção<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Setor, ponto, porta 12 ou patrimônio" className="form-input mt-1.5" /></label>

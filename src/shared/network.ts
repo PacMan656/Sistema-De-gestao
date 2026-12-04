@@ -8,6 +8,8 @@ export const sectorNetworkSchema = z.object({
   networkLinks: z.array(z.object({
     port: z.number().int().min(1).max(SWITCH_PORT_COUNT).nullable(),
     equipmentId: z.number().int().positive().nullable(),
+    // Adapter address of the device confirmed on this port, used to recognise it in later scans.
+    mac: z.string().regex(/^([0-9A-F]{2}-){5}[0-9A-F]{2}$/).optional(),
   })).max(MAX_NETWORK_POINTS, `Máximo de ${MAX_NETWORK_POINTS} pontos por setor.`)
     .refine((links) => unique(links.map((link) => link.port)), 'Há portas repetidas.')
     .refine((links) => unique(links.map((link) => link.equipmentId)), 'Um equipamento só pode estar em um ponto.'),
@@ -32,6 +34,19 @@ export function assignPort(links: NetworkLink[], equipmentId: number, port: numb
   return next.some((link) => link.port === port)
     ? next.map((link) => link.port === port ? { ...link, equipmentId } : link)
     : [...next, { port, equipmentId }];
+}
+
+export type ScannedDevice = { ip: string; mac: string; name: string };
+export const devicesMissingFrom = (before: ScannedDevice[], after: ScannedDevice[]) => before.filter((device) => !after.some((other) => other.mac === device.mac));
+
+/** Records the confirmed device on `port`; the same device or equipment leaves any other point. */
+export function confirmDevice(links: NetworkLink[], port: number, mac: string, equipmentId: number | null): NetworkLink[] {
+  return (links.some((link) => link.port === port) ? links : [...links, { port, equipmentId: null }]).map((link) => {
+    if (link.port === port) return { port, equipmentId, mac };
+    const { mac: previous, ...rest } = link;
+    const moved = equipmentId !== null && link.equipmentId === equipmentId;
+    return { ...rest, equipmentId: moved ? null : link.equipmentId, ...(previous && previous !== mac && !moved ? { mac: previous } : {}) };
+  });
 }
 
 /** New points take the lowest ports not used by this or any other sector. */
