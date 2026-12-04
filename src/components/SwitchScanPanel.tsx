@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { confirmDevice, devicesMissingFrom, networkLinksOf, SWITCH_PORT_COUNT, type NetworkLink, type ScannedDevice } from '../shared/network.ts';
+import { confirmDevices, deviceKind, devicesMissingFrom, devicesOn, MAX_DEVICES_PER_PORT, networkLinksOf, SWITCH_PORT_COUNT, type NetworkLink, type ScannedDevice } from '../shared/network.ts';
 import type { Department, EquipmentItem } from '../types/domain.ts';
 
 declare global { interface Window { patritiDesktop?: { scanNetwork(): Promise<ScannedDevice[]> } } }
@@ -16,8 +16,8 @@ export function SwitchScanPanel({ sectors, equipments, selected, describe, block
   const [devices, setDevices] = useState<ScannedDevice[] | null>(null);
   const [port, setPort] = useState('');
   const [candidates, setCandidates] = useState<ScannedDevice[]>([]);
-  const [mac, setMac] = useState('');
-  const [equipmentId, setEquipmentId] = useState<number | null>(null);
+  // Checked devices of the port being confirmed: address -> registered equipment.
+  const [chosen, setChosen] = useState<Record<string, number | null>>({});
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [running, setRunning] = useState(false);
@@ -25,19 +25,20 @@ export function SwitchScanPanel({ sectors, equipments, selected, describe, block
   const run = useRef(0);
   useEffect(() => () => { run.current++; }, []);
 
-  const clearResult = () => { setCandidates([]); setMac(''); setEquipmentId(null); };
+  const clearResult = () => { setCandidates([]); setChosen({}); };
   const stop = () => { run.current++; setRunning(false); setStatus(''); };
   useEffect(() => { stop(); clearResult(); setPort(''); setError(''); }, [selected?.id]);
 
   const placeOf = (address: string) => {
-    for (const sector of sectors) {
-      const link = networkLinksOf(sector).find((item) => item.mac === address);
-      if (link) return { sector, link };
+    for (const sector of sectors) for (const link of networkLinksOf(sector)) {
+      const device = devicesOn(link).find((item) => item.mac === address);
+      if (device) return { sector, link, device };
     }
     return null;
   };
-  const savedAt = (address: string) => { const place = placeOf(address); return place ? `${place.link.port ? `Porta ${place.link.port}` : 'Sem porta'} · ${place.sector.name}${place.link.equipmentId ? ` · ${describe(place.link.equipmentId)}` : ''}` : 'Ainda não mapeado'; };
-  const label = (device: ScannedDevice) => `${device.name || 'sem nome'} · ${device.ip} · ${device.mac}`;
+  const savedAt = (address: string) => { const place = placeOf(address); return place ? `${place.link.port ? `Porta ${place.link.port}` : 'Sem porta'} · ${place.sector.name}${place.device.equipmentId ? ` · ${describe(place.device.equipmentId)}` : ''}` : 'Ainda não mapeado'; };
+  const savedOnPort = () => { const link = selected && networkLinksOf(selected).find((item) => item.port === Number(port)); return link ? devicesOn(link).filter((device) => device.mac || device.equipmentId) : []; };
+  const label = (device: ScannedDevice) => `${deviceKind(device)} · ${device.name || 'sem nome'} · ${device.ip} · ${device.mac}`;
 
   const start = async (task: (scan: () => Promise<ScannedDevice[] | null>) => Promise<void>) => {
     const current = ++run.current;
@@ -60,10 +61,10 @@ export function SwitchScanPanel({ sectors, equipments, selected, describe, block
     if (found) setStatus(`${found.length} aparelho(s) encontrado(s).`);
   });
 
-  const pick = (device: ScannedDevice) => {
-    const link = selected && networkLinksOf(selected).find((item) => item.port === Number(port));
+  const suggestion = (device: ScannedDevice, alone: boolean) => {
     const byAddress = equipments.find((item) => item.departmentId === selected?.id && item.networkAddress === device.ip);
-    setMac(device.mac); setEquipmentId(byAddress?.id ?? link?.equipmentId ?? null);
+    const saved = savedOnPort();
+    return byAddress?.id ?? saved.find((item) => item.mac === device.mac)?.equipmentId ?? (alone ? saved[0]?.equipmentId : null) ?? null;
   };
 
   const identify = () => start(async (scan) => {
@@ -83,8 +84,9 @@ export function SwitchScanPanel({ sectors, equipments, selected, describe, block
       const missing = devicesMissingFrom(gone, second);
       if (!missing.length) continue;
       setCandidates(missing);
-      if (missing.length === 1) pick(missing[0]);
-      setStatus(missing.length === 1 ? `Aparelho encontrado na porta ${port}. Reconecte o cabo, confira e confirme.` : `${missing.length} aparelhos sumiram: a porta pode levar a outro switch ou ao roteador. Reconecte o cabo e escolha o aparelho, ou cancele.`);
+      // Two usually means a computer plugged through a phone; more than that is left for the technician to pick.
+      if (missing.length <= 2) setChosen(Object.fromEntries(missing.map((device) => [device.mac, suggestion(device, missing.length === 1)])));
+      setStatus(`${missing.length} aparelho(s) sumiram da porta ${port}. Reconecte o cabo, marque o que está nessa porta e confirme.${missing.length > 2 ? ' Muitos de uma vez indicam outro switch ou roteador nela.' : ''}`);
       return;
     }
     setStatus('Nenhum aparelho sumiu em 3 minutos. A porta pode estar vazia ou o aparelho desligado.');
@@ -99,19 +101,22 @@ export function SwitchScanPanel({ sectors, equipments, selected, describe, block
       const next = await scan();
       if (!next) return;
       const arrived = devicesMissingFrom(next, previous);
-      if (arrived.length) setStatus(`Conectado agora: ${arrived.map((device) => `${device.name || device.ip} → ${savedAt(device.mac)}`).join(' | ')}`);
+      if (arrived.length) setStatus(`Conectado agora: ${arrived.map((device) => `${deviceKind(device)} ${device.name || device.ip} → ${savedAt(device.mac)}`).join(' | ')}`);
       previous = next;
     }
   });
 
   if (!window.patritiDesktop) return <section className="bg-white border border-slate-200 rounded-xl p-4 text-sm text-slate-600">A varredura do switch está disponível somente no aplicativo PatriTI para Windows, instalado no notebook.</section>;
 
-  const elsewhere = mac ? placeOf(mac) : null;
+  const macs = Object.keys(chosen);
+  const elsewhere = macs.map(placeOf).find((place) => place && place.sector.id !== selected?.id);
   const portOwner = sectors.find((sector) => sector.id !== selected?.id && networkLinksOf(sector).some((link) => link.port === Number(port)));
-  const conflict = portOwner ? `A porta ${port} já pertence ao setor ${portOwner.name}.` : elsewhere && elsewhere.sector.id !== selected?.id ? `Este aparelho está salvo no setor ${elsewhere.sector.name}. Remova o vínculo lá antes.` : '';
+  const conflict = portOwner ? `A porta ${port} já pertence ao setor ${portOwner.name}.` : elsewhere ? `Um aparelho marcado está salvo no setor ${elsewhere.sector.name}. Remova o vínculo lá antes.` : '';
+  const replaced = candidates.length ? savedOnPort().filter((device) => !(device.mac && device.mac in chosen) && !(device.equipmentId && Object.values(chosen).includes(device.equipmentId))) : [];
+  const toggle = (device: ScannedDevice, checked: boolean) => setChosen(({ [device.mac]: _removed, ...rest }) => checked ? { ...rest, [device.mac]: suggestion(device, false) } : rest);
   const confirm = async () => {
-    if (!selected || !mac) return;
-    if (await onSave(confirmDevice(networkLinksOf(selected), Number(port), mac, equipmentId))) { clearResult(); setPort(''); setStatus('Porta confirmada e salva.'); }
+    if (!selected || !macs.length) return;
+    if (await onSave(confirmDevices(networkLinksOf(selected), Number(port), Object.entries(chosen).map(([mac, equipmentId]) => ({ mac, equipmentId }))))) { clearResult(); setPort(''); setStatus('Porta confirmada e salva.'); }
   };
   const button = 'min-h-11 px-4 rounded-lg text-sm disabled:opacity-50';
 
@@ -129,11 +134,13 @@ export function SwitchScanPanel({ sectors, equipments, selected, describe, block
     <p role="status" className="text-sm font-medium">{status}</p>
     {(error || conflict) && <p role="alert" className="bg-red-50 text-red-700 border border-red-200 p-3 rounded-lg text-sm">{error || conflict}</p>}
     {candidates.length > 0 && <div className="border border-blue-200 bg-blue-50 rounded-lg p-3 space-y-3">
-      <label className="block text-sm font-medium">Aparelho na porta {port}<select value={mac} onChange={(event) => { const device = candidates.find((item) => item.mac === event.target.value); if (device) pick(device); else setMac(''); }} className="form-input mt-1.5"><option value="">Escolha o aparelho</option>{candidates.map((device) => <option key={device.mac} value={device.mac}>{label(device)}</option>)}</select></label>
-      <label className="block text-sm font-medium">Equipamento cadastrado<select value={equipmentId ?? ''} onChange={(event) => setEquipmentId(event.target.value ? Number(event.target.value) : null)} className="form-input mt-1.5"><option value="">Sem equipamento</option>{equipments.filter((item) => item.departmentId === selected?.id).map((item) => <option key={item.id} value={item.id}>{describe(item.id)}</option>)}</select></label>
-      {mac && <p className="text-xs text-slate-600">Registro atual deste aparelho: {savedAt(mac)}</p>}
-      <div className="flex gap-2"><button type="button" disabled={blocked || !mac || Boolean(conflict)} onClick={() => void confirm()} className={`${button} bg-emerald-700 text-white font-semibold`}>Está correto, salvar</button><button type="button" onClick={() => { clearResult(); setStatus(''); }} className={`${button} border border-slate-300 bg-white`}>Cancelar</button></div>
+      <fieldset className="space-y-3"><legend className="text-sm font-medium mb-2">Aparelhos na porta {port}</legend>{candidates.map((device) => <div key={device.mac} className="space-y-1">
+        <label className="flex items-center gap-2 text-sm min-h-10"><input type="checkbox" checked={device.mac in chosen} disabled={!(device.mac in chosen) && macs.length >= MAX_DEVICES_PER_PORT} onChange={(event) => toggle(device, event.target.checked)} />{label(device)}</label>
+        {device.mac in chosen && <><select aria-label={`Equipamento cadastrado para ${device.mac}`} value={chosen[device.mac] ?? ''} onChange={(event) => setChosen({ ...chosen, [device.mac]: event.target.value ? Number(event.target.value) : null })} className="form-input"><option value="">Sem equipamento cadastrado</option>{equipments.filter((item) => item.departmentId === selected?.id).map((item) => <option key={item.id} value={item.id} disabled={item.id !== chosen[device.mac] && Object.values(chosen).includes(item.id)}>{describe(item.id)}</option>)}</select><p className="text-xs text-slate-600">Registro atual: {savedAt(device.mac)}</p></>}
+      </div>)}</fieldset>
+      {replaced.length > 0 && <p className="text-xs text-amber-800">Ao salvar, sai desta porta: {replaced.map((device) => device.equipmentId ? describe(device.equipmentId) : device.mac).join(', ')}.</p>}
+      <div className="flex gap-2"><button type="button" disabled={blocked || !macs.length || Boolean(conflict)} onClick={() => void confirm()} className={`${button} bg-emerald-700 text-white font-semibold`}>Está correto, salvar</button><button type="button" onClick={() => { clearResult(); setStatus(''); }} className={`${button} border border-slate-300 bg-white`}>Cancelar</button></div>
     </div>}
-    {devices && <div className="overflow-x-auto"><table className="w-full text-left text-sm min-w-[560px]"><thead><tr className="border-b border-slate-200 text-xs text-slate-600"><th className="py-2 pr-3">Aparelho</th><th className="py-2 pr-3">IP</th><th className="py-2 pr-3">MAC</th><th className="py-2">Registro</th></tr></thead><tbody className="divide-y divide-slate-100">{devices.map((device) => <tr key={device.mac + device.ip}><td className="py-2 pr-3">{device.name || '—'}</td><td className="py-2 pr-3 font-mono">{device.ip}</td><td className="py-2 pr-3 font-mono">{device.mac}</td><td className="py-2">{savedAt(device.mac)}</td></tr>)}</tbody></table></div>}
+    {devices && <div className="overflow-x-auto"><table className="w-full text-left text-sm min-w-[560px]"><thead><tr className="border-b border-slate-200 text-xs text-slate-600"><th className="py-2 pr-3">Tipo</th><th className="py-2 pr-3">Aparelho</th><th className="py-2 pr-3">IP</th><th className="py-2 pr-3">MAC</th><th className="py-2">Registro</th></tr></thead><tbody className="divide-y divide-slate-100">{devices.map((device) => <tr key={device.mac + device.ip}><td className="py-2 pr-3">{deviceKind(device)}</td><td className="py-2 pr-3">{device.name || '—'}</td><td className="py-2 pr-3 font-mono">{device.ip}</td><td className="py-2 pr-3 font-mono">{device.mac}</td><td className="py-2">{savedAt(device.mac)}</td></tr>)}</tbody></table></div>}
   </section>;
 }

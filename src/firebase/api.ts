@@ -42,7 +42,7 @@ import {
   passwordSchema,
   INCIDENT_STATUSES,
 } from "../shared/validation.ts";
-import { networkLinksOf, sectorNetworkSchema } from "../shared/network.ts";
+import { equipmentIdsOf, networkLinksOf, sectorNetworkSchema } from "../shared/network.ts";
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -652,12 +652,9 @@ export async function firebaseFetch(
             );
           if (owner)
             throw new Error(`A porta ${link.port} já está vinculada ao setor ${owner.name}.`);
-          if (
-            link.equipmentId &&
-            (await read(db, "equipments", link.equipmentId, tx))
-              ?.departmentId !== id
-          )
-            throw new Error('Vincule somente equipamentos cadastrados neste setor.');
+          for (const equipmentId of equipmentIdsOf(link))
+            if ((await read(db, "equipments", equipmentId, tx))?.departmentId !== id)
+              throw new Error('Vincule somente equipamentos cadastrados neste setor.');
         }
         // Clears the fields of the first version, which would otherwise be read again.
         tx.update(reference(db, "departments", id), {

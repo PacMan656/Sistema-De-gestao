@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import { departments, equipments, users } from './schema.ts';
 import type { DepartmentInput } from '../shared/validation.ts';
-import type { SectorNetworkInput } from '../shared/network.ts';
+import { equipmentIdsOf, type SectorNetworkInput } from '../shared/network.ts';
 import { hashPassword } from '../server/services/passwordService.ts';
 
 export async function listSectorDepartments(onlyId?: number) {
@@ -28,7 +28,7 @@ export async function saveSectorNetwork(id: number, input: SectorNetworkInput) {
       if (owner) throw new Error(`A porta ${link.port} já está vinculada ao setor ${owner.name}.`);
     }
     const own = new Set((await tx.select({ id: equipments.id }).from(equipments).where(eq(equipments.departmentId, id))).map((row) => row.id));
-    if (input.networkLinks.some((link) => link.equipmentId && !own.has(link.equipmentId))) throw new Error('Vincule somente equipamentos cadastrados neste setor.');
+    if (input.networkLinks.flatMap(equipmentIdsOf).some((equipmentId) => !own.has(equipmentId))) throw new Error('Vincule somente equipamentos cadastrados neste setor.');
     const [saved] = await tx.update(departments).set(input).where(eq(departments.id, id)).returning();
     if (!saved) throw new Error('Setor não encontrado.');
     return saved;

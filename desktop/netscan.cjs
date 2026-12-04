@@ -18,7 +18,13 @@ Start-Sleep -Seconds 8
 $found = @(Get-NetNeighbor -InterfaceIndex $own.InterfaceIndex -AddressFamily IPv4 | Where-Object { $_.IPAddress -like "$prefix.*" -and $_.IPAddress -ne "$prefix.255" -and $_.LinkLayerAddress -match '^([0-9A-F]{2}-){5}[0-9A-F]{2}$' -and $_.LinkLayerAddress -notmatch '^(00-00-00-00-00-00|FF-FF-FF-FF-FF-FF)$' -and ($replied[$_.IPAddress] -or $_.State -eq 'Reachable') })
 $names = @($found | ForEach-Object { [Net.Dns]::GetHostEntryAsync($_.IPAddress) })
 if ($names.Count) { try { [void][Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]$names, 3000) } catch {} }
-$devices = @(for ($i = 0; $i -lt $found.Count; $i++) { @{ ip = $found[$i].IPAddress; mac = $found[$i].LinkLayerAddress; name = $(if ($names[$i].Status -eq 'RanToCompletion') { $names[$i].Result.HostName } else { '' }) } })
+$gateways = @(Get-NetRoute -InterfaceIndex $own.InterfaceIndex -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | ForEach-Object { $_.NextHop })
+# Printing and telephony ports tell printers and phones apart from other devices.
+$probes = @(foreach ($device in $found) { foreach ($port in 515, 631, 5060, 9100) { $client = New-Object Net.Sockets.TcpClient; [pscustomobject]@{ ip = $device.IPAddress; port = $port; client = $client; task = $client.ConnectAsync($device.IPAddress, $port) } } })
+if ($probes.Count) { try { [void][Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]$probes.task, 1500) } catch {} }
+$open = @($probes | Where-Object { $_.task.Status -eq 'RanToCompletion' })
+$devices = @(for ($i = 0; $i -lt $found.Count; $i++) { @{ ip = $found[$i].IPAddress; ports = @($open | Where-Object { $_.ip -eq $found[$i].IPAddress } | ForEach-Object { $_.port }); gateway = ($gateways -contains $found[$i].IPAddress); mac = $found[$i].LinkLayerAddress; name = $(if ($names[$i].Status -eq 'RanToCompletion') { $names[$i].Result.HostName } else { '' }) } })
+$probes | ForEach-Object { $_.client.Close() }
 ConvertTo-Json -Compress -Depth 3 @{ devices = $devices }
 `;
 

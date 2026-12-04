@@ -16,7 +16,7 @@ import {
   OWNERSHIP_TYPES,
   type EquipmentFormInput,
 } from '../shared/validation.ts';
-import { assignPort, networkLinksOf, SWITCH_PORT_COUNT } from '../shared/network.ts';
+import { assignPort, equipmentIdsOf, networkLinksOf, SWITCH_PORT_COUNT } from '../shared/network.ts';
 import type { Department, EquipmentItem } from '../types/domain.ts';
 import { BarcodeScannerModal } from './BarcodeScannerModal.tsx';
 import { Code128Svg } from './Code128Svg.tsx';
@@ -197,7 +197,7 @@ export function EquipmentFormModal({
     return sector ? networkLinksOf(sector) : [];
   };
   const savedPort = editingEquipment?.departmentId === departmentId
-    ? linksOf(networkSectors, departmentId).find((link) => link.equipmentId === editingEquipment.id)?.port ?? null
+    ? linksOf(networkSectors, departmentId).find((link) => equipmentIdsOf(link).includes(editingEquipment.id))?.port ?? null
     : null;
   const switchPort = portChoice === undefined ? savedPort : portChoice;
   const freePorts = Array.from({ length: SWITCH_PORT_COUNT }, (_, index) => index + 1).filter((port) =>
@@ -213,7 +213,7 @@ export function EquipmentFormModal({
     const put = (id: number, port: number | null) => apiFetch(`/api/departments/${id}/network`, token, {
       method: 'PUT', body: JSON.stringify({ networkLinks: assignPort(linksOf(sectors, id), saved.id, port) }),
     });
-    if (moved && linksOf(sectors, previousId).some((link) => link.equipmentId === saved.id)) await put(previousId, null);
+    if (moved && linksOf(sectors, previousId).some((link) => equipmentIdsOf(link).includes(saved.id))) await put(previousId, null);
     if (portChoice !== undefined) {
       const owner = linksOf(sectors, saved.departmentId).find((link) => link.port === portChoice)?.equipmentId;
       if (portChoice !== null && owner && owner !== saved.id) throw new Error(`A porta ${portChoice} já foi ocupada por outro equipamento.`);

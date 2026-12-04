@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { apiFetch } from '../lib/api.ts';
 import { isFirebaseMode } from '../lib/runtime.ts';
-import { MAX_NETWORK_POINTS, networkLinksOf, networkPointName, resizeNetworkLinks, SWITCH_PORT_COUNT, type NetworkLink } from '../shared/network.ts';
+import { devicesOn, equipmentIdsOf, MAX_NETWORK_POINTS, networkLinksOf, networkPointName, resizeNetworkLinks, SWITCH_PORT_COUNT, type NetworkLink } from '../shared/network.ts';
 import { SwitchScanPanel } from './SwitchScanPanel.tsx';
 import type { Department, EquipmentItem } from '../types/domain.ts';
 
@@ -44,8 +44,10 @@ export function NetworkView() {
   const otherPorts = otherSectors.flatMap((sector) => networkLinksOf(sector).map((link) => link.port));
   const ownerOf = (port: number) => otherSectors.find((sector) => networkLinksOf(sector).some((link) => link.port === port));
   const rows = sectors.flatMap((sector) => networkLinksOf(sector).map((link, index) => {
-    const item = equipments.find((candidate) => candidate.id === link.equipmentId);
-    const equipment = !link.equipmentId ? 'Sem equipamento' : item?.departmentId === sector.id ? describe(item.id) : 'Equipamento saiu do setor: revise o vínculo';
+    const equipment = devicesOn(link).map((device) => {
+      if (!device.equipmentId) return device.mac ? `Aparelho ${device.mac}` : 'Sem equipamento';
+      return equipments.some((item) => item.id === device.equipmentId && item.departmentId === sector.id) ? describe(device.equipmentId) : 'Equipamento saiu do setor: revise o vínculo';
+    }).join(' + ');
     return { sector, name: networkPointName(sector.code, index), port: link.port, equipment };
   }));
   const visible = rows.filter((row) => `${row.sector.name} ${row.name} ${row.port ? `porta ${row.port}` : 'sem porta'} ${row.equipment}`.toLocaleLowerCase('pt-BR').includes(search.trim().toLocaleLowerCase('pt-BR')));
@@ -102,7 +104,7 @@ export function NetworkView() {
         const stale = link.equipmentId !== null && !sectorEquipments.some((item) => item.id === link.equipmentId);
         return <tr key={name}><td className="py-1.5 pr-3 font-mono whitespace-nowrap">{name}</td>
           <td className="py-1.5 pr-3 w-36"><select aria-label={`Porta do ponto ${name}`} value={link.port ?? ''} disabled={busy} onChange={(event) => change(index, { port: event.target.value ? Number(event.target.value) : null })} className="form-input"><option value="">Sem porta</option>{PORTS.filter((port) => port === link.port || (!otherPorts.includes(port) && !links.some((item) => item.port === port))).map((port) => <option key={port} value={port}>{port}</option>)}</select></td>
-          <td className="py-1.5"><select aria-label={`Equipamento do ponto ${name}`} value={link.equipmentId ?? ''} disabled={busy} onChange={(event) => change(index, { equipmentId: event.target.value ? Number(event.target.value) : null })} className="form-input"><option value="">Sem equipamento</option>{stale && <option value={link.equipmentId!}>Equipamento saiu do setor: remova o vínculo</option>}{sectorEquipments.filter((item) => item.id === link.equipmentId || !links.some((other) => other.equipmentId === item.id)).map((item) => <option key={item.id} value={item.id}>{describe(item.id)}</option>)}</select></td></tr>;
+          <td className="py-1.5"><select aria-label={`Equipamento do ponto ${name}`} value={link.equipmentId ?? ''} disabled={busy} onChange={(event) => change(index, { equipmentId: event.target.value ? Number(event.target.value) : null })} className="form-input"><option value="">Sem equipamento</option>{stale && <option value={link.equipmentId!}>Equipamento saiu do setor: remova o vínculo</option>}{sectorEquipments.filter((item) => item.id === link.equipmentId || !links.some((other) => equipmentIdsOf(other).includes(item.id))).map((item) => <option key={item.id} value={item.id}>{describe(item.id)}</option>)}</select>{link.extras?.map((extra, position) => <p key={position} className="flex items-center justify-between gap-2 text-xs text-slate-600 mt-1"><span>+ {extra.equipmentId ? describe(extra.equipmentId) || 'Equipamento removido' : `Aparelho ${extra.mac}`}</span><button type="button" disabled={busy} onClick={() => change(index, { extras: link.extras!.length > 1 ? link.extras!.filter((_, other) => other !== position) : undefined })} className="min-h-10 text-blue-700 underline">Remover<span className="sr-only"> do ponto {name}</span></button></p>)}</td></tr>;
       })}</tbody></table></div>}
       {selected && <div className="flex flex-wrap justify-between items-center gap-3"><p className="text-sm"><strong>{links.length}</strong> pontos · {links.filter((link) => link.port).length} com porta · {links.filter((link) => link.equipmentId).length} com equipamento{draft ? ' · alterações não salvas' : ''}</p><div className="flex gap-2">{draft && <button type="button" disabled={busy} onClick={() => setDraft(null)} className="min-h-11 px-4 rounded-lg border border-slate-300 text-sm">Descartar</button>}<button type="button" disabled={busy || !draft} onClick={() => void save(links)} className="min-h-11 px-5 rounded-lg bg-blue-600 text-white text-sm font-semibold disabled:opacity-50">{busy ? 'Salvando...' : 'Salvar mapeamento'}</button></div></div>}
     </section>
